@@ -128,7 +128,7 @@ internal sealed class CassyMiddleware
         } : null;
         await SubmitAsync(response, unhandledException: false).ConfigureAwait(false);
 
-        async ValueTask SubmitAsync(RecordedResponse? response, bool unhandledException)
+        ValueTask SubmitAsync(RecordedResponse? response, bool unhandledException)
         {
             var recording = new RecordedRequest
             {
@@ -150,15 +150,20 @@ internal sealed class CassyMiddleware
                 UnhandledException = unhandledException
             };
 
-            CassyDiagnostics.RequestsCaptured.Add(1);
-            try
-            {
-                await _pipeline.SubmitAsync(recording, context.RequestAborted).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "Failed to submit captured request {RequestId} to pipeline", requestId);
-            }
+            return SubmitRecordingAsync(recording, context.RequestAborted);
+        }
+    }
+
+    private async ValueTask SubmitRecordingAsync(RecordedRequest recording, CancellationToken cancellationToken)
+    {
+        CassyDiagnostics.RequestsCaptured.Add(1);
+        try
+        {
+            await _pipeline.SubmitAsync(recording, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Failed to submit captured request {RequestId} to pipeline", recording.Id);
         }
     }
 
