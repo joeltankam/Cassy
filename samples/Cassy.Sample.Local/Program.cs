@@ -15,10 +15,7 @@ builder.Services.AddCassy(options =>
 {
     options.Filters.Methods = ["GET"];
     options.Filters.PathIncludePatterns = ["/hello"];
-    options.Capture.IncludeBody = false;
-    options.Capture.IncludeHeaders = false;
-    options.Capture.IncludeQueryString = false;
-    options.CorrelationIdHeader = string.Empty;
+    options.UseMetadataOnly();
     // Finish writing before the next command reads the recording.
     options.Pipeline.Mode = builder.Configuration.GetValue<bool>("Demo:Background")
         ? PipelineMode.Background : PipelineMode.Inline;

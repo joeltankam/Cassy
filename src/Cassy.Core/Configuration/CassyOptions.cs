@@ -40,4 +40,20 @@ public sealed class CassyOptions
     /// Default: <c>"X-Correlation-Id"</c>.
     /// </summary>
     public string CorrelationIdHeader { get; set; } = "X-Correlation-Id";
+
+    /// <summary>
+    /// Keep basic request metadata, response status and elapsed time. Disable bodies, headers, query strings,
+    /// route values, client IP and correlation IDs. Paths and hosts are still recorded. Later settings can opt fields back in.
+    /// </summary>
+    public void UseMetadataOnly()
+    {
+        Capture.IncludeBody = false;
+        Capture.IncludeResponse = true;
+        Capture.IncludeResponseBody = false;
+        Capture.IncludeHeaders = false;
+        Capture.IncludeQueryString = false;
+        Capture.IncludeRouteValues = false;
+        Capture.IncludeClientIp = false;
+        CorrelationIdHeader = string.Empty;
+    }
 }

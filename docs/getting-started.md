@@ -40,6 +40,7 @@ groups recordings by UTC year, month, day and hour. Check these fields.
 | `id` | The unique ID also appears in the file name. |
 | `capturedAtUtc` | The capture time distinguishes this request from earlier runs. |
 | `method` and `path` | `GET` and `/hello`. There should be no recording for `/health`. |
+| `response.statusCode` | A fresh `GET /hello` records `200` with no response body. |
 | `body`, `headers` and `queryString` | The sample omits their contents. |
 
 ## Preview the request
@@ -71,8 +72,8 @@ Use the [minimal application](../README.md#add-capture-to-your-app) as `Program.
 Register services before `Build()` and place `UseCassy()` before the endpoints you want to record.
 Place it after routing when you need route values.
 
-The application example enables response metadata for [status comparison](replay-cli.md#compare-deployments).
-The local sample uses request metadata only. The application example also uses the default
+The application example and local sample use `UseMetadataOnly()` for [status comparison](replay-cli.md#compare-deployments).
+The application example uses the default
 [background pipeline](pipeline.md), so a recording can appear after the HTTP response.
 
 ## Next steps

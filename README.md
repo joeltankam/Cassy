@@ -47,12 +47,7 @@ builder.Services.AddCassy(options =>
 {
     options.Filters.Methods = ["GET"];
     options.Filters.PathIncludePatterns = ["/hello"];
-    options.Capture.IncludeBody = false;
-    options.Capture.IncludeHeaders = false;
-    options.Capture.IncludeQueryString = false;
-    options.Capture.IncludeRouteValues = false;
-    options.Capture.IncludeResponse = true;
-    options.CorrelationIdHeader = string.Empty;
+    options.UseMetadataOnly();
 }).WriteTo.FileSystem("./captures");
 
 var app = builder.Build();

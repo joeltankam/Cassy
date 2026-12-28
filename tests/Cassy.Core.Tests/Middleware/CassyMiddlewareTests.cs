@@ -54,6 +54,45 @@ internal class CassyMiddlewareTests
     }
 
     [Test]
+    public async Task UseMetadataOnly_ShouldKeepStatusWithoutRequestOrResponseContent()
+    {
+        var (host, client, writer) = await CreateTestHost(options =>
+        {
+            options.Capture.IncludeResponseBody = true;
+            options.Capture.IncludeClientIp = true;
+            options.UseMetadataOnly();
+        }, context =>
+        {
+            context.Response.StatusCode = 201;
+            context.Response.Headers["X-Private"] = "value";
+            return context.Request.Body.CopyToAsync(context.Response.Body);
+        });
+
+        using (host)
+        using (client)
+        using (var body = new StringContent("original"))
+        {
+            client.DefaultRequestHeaders.Add("X-Correlation-Id", "id");
+            using var response = await client.PostAsync("/orders?name=demo", body);
+
+            response.StatusCode.Should().Be(HttpStatusCode.Created);
+            (await response.Content.ReadAsStringAsync()).Should().Be("original");
+            response.Headers.GetValues("X-Private").Should().Equal("value");
+            var recording = (RecordedRequest)writer.Invocations.Single().Arguments[0];
+            recording.Path.Should().Be("/orders");
+            recording.Body.Should().BeNull();
+            recording.QueryString.Should().BeNull();
+            recording.CorrelationId.Should().BeNull();
+            recording.Headers.Should().BeNull();
+            recording.ClientIp.Should().BeNull();
+            recording.RouteValues.Should().BeNull();
+            recording.Response!.StatusCode.Should().Be(201);
+            recording.Response.Body.Should().BeNull();
+            recording.Response.Headers.Should().BeEmpty();
+        }
+    }
+
+    [Test]
     public async Task ChunkedUploadReachesApplicationInFullAfterBoundedCapture()
     {
         var (host, client, writer) = await CreateTestHost(o => o.Capture.MaxBodySizeBytes = 3,

@@ -6,7 +6,7 @@
 
 ## Before recording traffic
 
-1. Choose a narrow path and method allow list. Start with metadata only.
+1. Choose a narrow path and method allow list. Start with [`options.UseMetadataOnly()`](configuration.md#programmatic-configuration).
    [Filter examples](filtering.md) and [capture options](configuration.md) cover both steps.
 2. Send synthetic traffic with test values in headers, query strings, routes
    and bodies. Inspect the stored JSON, log events and traces. Paths, route

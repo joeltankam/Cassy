@@ -22,13 +22,14 @@ builder.Services.AddCassy(options =>
 {
     options.Filters.PathIncludePatterns = ["/orders"];
     options.Filters.Methods = ["GET"];
-    options.Capture.IncludeBody = false;
-    options.Capture.IncludeHeaders = false;
-    options.Capture.IncludeQueryString = false;
-    options.Capture.IncludeRouteValues = false;
-    options.CorrelationIdHeader = string.Empty;
+    options.UseMetadataOnly();
 }).WriteTo.FileSystem("./captures");
 ```
+
+Call `UseMetadataOnly()` to keep basic request metadata plus the response status and elapsed time.
+It disables both bodies, headers, query strings, route values, the client IP and correlation ID.
+Hosts and paths can still identify people. Limit which routes you capture.
+Settings applied later can enable individual fields, for example `options.Capture.IncludeBody = true`.
 
 ### Configuration binding
 
@@ -62,7 +63,8 @@ cassy.WriteTo.FileSystem(cassy.WriteTo.Configuration!.GetSection("File"));
       "IncludeBody": false,
       "IncludeHeaders": false,
       "IncludeQueryString": false,
-      "IncludeRouteValues": false
+      "IncludeRouteValues": false,
+      "IncludeResponse": true
     }
   }
 }
