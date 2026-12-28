@@ -45,6 +45,7 @@ Replace `preview` with `run` and add `--target` to send requests.
 | `--from`, `--to` | Inclusive capture timestamps. Use ISO 8601 with an explicit offset. |
 | `--methods GET POST` | Match one or more methods, ignoring case. |
 | `--path '/orders/**'` | Match a [path glob](filtering.md). Quote it to prevent shell expansion. |
+| `--stream` | Process recordings in source order without sorting the selection. Off by default. Incompatible with relative timing. |
 | `--take 50` | Stop after the first 50 matches in source order. Zero sends nothing. |
 | `--deduplicate` | Keep the first occurrence of each request ID within the selection. |
 | `--compare-status` | Require a recorded response. For live replay, fail on any difference from its HTTP status code. |
@@ -54,11 +55,23 @@ Replace `preview` with `run` and add `--target` to send requests.
 | `--junit <file>` | Write a JUnit XML report to a new file after preview or live replay. Off by default. |
 
 The reader limits matches before deduplication. Repeated IDs can leave you with fewer than `--take` recordings.
-The engine buffers the selection and sorts by capture time, preserving source
+By default the engine buffers the selection and sorts by capture time, preserving source
 order for equal timestamps. With multiple workers, requests can finish out of
 order. Use `--take` to limit memory. Deduplication resets between invocations.
 It can reduce duplicate replay after storage retries but cannot make a write
 idempotent on the target.
+
+For large selections, use `--stream` when capture-time order is unnecessary.
+
+```bash
+cassy-replay preview file -d ./captures --methods GET --stream --take 10000
+```
+
+Workers pull records directly from the reader. A slow target limits further reads.
+Storage resources may stay open during replay and a later read failure can occur
+after some requests were sent. Check target state before retrying. Source order
+depends on the provider. Deduplication still keeps a set of IDs and JUnit reporting
+keeps one result per case. Neither requires retaining all captured bodies.
 
 ## Send to an isolated environment
 

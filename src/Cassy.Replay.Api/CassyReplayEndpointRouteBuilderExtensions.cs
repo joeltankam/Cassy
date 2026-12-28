@@ -150,6 +150,11 @@ public static class CassyReplayEndpointRouteBuilderExtensions
             return Results.BadRequest("Use a valid timeline and positive parallelism. Relative timing is sequential.");
         }
 
+        if (mode == TimelineMode.Relative && request.StreamInSourceOrder)
+        {
+            return Results.BadRequest("Relative timing requires sorting by capture time.");
+        }
+
         if (!request.DryRun && options.TargetBaseUrl is null)
         {
             return Results.BadRequest("Live replay requires a server-configured target.");

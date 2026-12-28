@@ -141,6 +141,95 @@ internal class RequestReplayerTests
     }
 
     [Test]
+    public async Task Streaming_ShouldDispatchBeforeReadingAheadAndLimitBeforeDeduplication()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var disposed = false;
+        async IAsyncEnumerable<RecordedRequest> ReadAsync()
+        {
+            await Task.CompletedTask;
+            var first = CreateRequest(path: "/later", capturedAt: DateTimeOffset.UnixEpoch.AddDays(1));
+            try
+            {
+                yield return first;
+                handler.CapturedRequests.Should().ContainSingle();
+                yield return first with { Path = "/copy" };
+                yield return CreateRequest(path: "/earlier", capturedAt: DateTimeOffset.UnixEpoch);
+                throw new InvalidOperationException("Read beyond limit.");
+            }
+            finally
+            {
+                disposed = true;
+            }
+        }
+
+        using var sut = CreateReplayer(handler, new ReplayOptions
+        {
+            StreamInSourceOrder = true,
+            MaxRequests = 3,
+            DeduplicateById = true
+        });
+        var result = await sut.ReplayAsync(ReadAsync(), null, CancellationToken.None);
+
+        result.Should().Be(new ReplayResult(2, 2, 0));
+        disposed.Should().BeTrue();
+        handler.CapturedRequests.Select(r => r.RequestUri!.AbsolutePath).Should().Equal("/later", "/earlier");
+    }
+
+    [Test]
+    public async Task Streaming_ShouldBoundReadAheadAndStopOnCancellation()
+    {
+        var read = 0;
+        var disposed = false;
+        async IAsyncEnumerable<RecordedRequest> ReadAsync()
+        {
+            await Task.CompletedTask;
+            try
+            {
+                while (true)
+                {
+                    if (Interlocked.Increment(ref read) > 2) throw new InvalidOperationException("Read beyond worker count.");
+                    yield return CreateRequest();
+                }
+            }
+            finally
+            {
+                disposed = true;
+            }
+        }
+
+        var handler = new BlockingHandler();
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
+        using var sut = new RequestReplayer(client, new ReplayOptions { StreamInSourceOrder = true, Parallelism = 2 },
+            NullLogger<RequestReplayer>.Instance);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Func<Task> run = async () =>
+        {
+            var replay = sut.ReplayAsync(ReadAsync(), null, cancellation.Token);
+            await handler.BothStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await cancellation.CancelAsync();
+            await replay;
+        };
+
+        await run.Should().ThrowAsync<OperationCanceledException>();
+        read.Should().Be(2);
+        disposed.Should().BeTrue();
+    }
+
+    private sealed class BlockingHandler : HttpMessageHandler
+    {
+        private int _calls;
+        public TaskCompletionSource BothStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _calls) == 2) BothStarted.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException();
+        }
+    }
+
+    [Test]
     public async Task ReplayAsync_StopsReadingBeforeSortingTheSelectedRecords()
     {
         static async IAsyncEnumerable<RecordedRequest> ReadAsync()

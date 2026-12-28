@@ -11,6 +11,11 @@ public sealed class ReplayOptions
     public int? MaxRequests { get; set; }
 
     /// <summary>
+    /// Dispatch in source order without buffering the full selection. Defaults to false. Incompatible with relative timing.
+    /// </summary>
+    public bool StreamInSourceOrder { get; set; }
+
+    /// <summary>
     /// Keep only the first occurrence of each request ID within the selected records.
     /// </summary>
     public bool DeduplicateById { get; set; }
@@ -78,6 +83,8 @@ public sealed class ReplayOptions
         if (!Enum.IsDefined(Mode)) errors.Add("Mode must be None or Relative.");
         if (Parallelism < 1) errors.Add("Parallelism must be positive.");
         if (DelayMs < 0) errors.Add("DelayMs cannot be negative.");
+        if (Mode == TimelineMode.Relative && StreamInSourceOrder)
+            errors.Add("Relative timing requires sorting by capture time.");
         if (Mode == TimelineMode.Relative && (Parallelism != 1 || DelayMs != 0))
             errors.Add("Relative timing requires Parallelism = 1 and DelayMs = 0.");
         if (errors.Count > 0)

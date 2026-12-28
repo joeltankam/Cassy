@@ -135,6 +135,9 @@ See [API troubleshooting](troubleshooting.md#replay-api-errors) for missing jobs
 default. A larger `take` returns 400. Without `take`, listings use the smaller
 of 100 and `MaxRecords`, while jobs use `MaxRecords`. Record counts do not
 limit bytes. Budget for captured request and response bodies.
+Use `streamInSourceOrder` to avoid loading all bodies at once. The server still enforces
+the record and worker limits. A later source failure can occur after some requests
+were sent. See [streaming considerations](replay-cli.md#select-recordings).
 
 `MaxConcurrentJobs` defaults to two active jobs per server process, including
 dry runs. Additional runs receive 429 without entering a queue. Wait for a job
@@ -189,7 +192,8 @@ configured, only `dryRun: true` is allowed. Live replay is the default when
 | JSON field | Behavior |
 | --- | --- |
 | `from`, `to`, `methods`, `pathPattern` | Filter by capture time, method array and [glob](filtering.md). |
-| `take` | Limit the selection before sorting. Defaults to `MaxRecords`. |
+| `take` | Limit the selection before deduplication. Defaults to `MaxRecords`. |
+| `streamInSourceOrder` | Dispatch in source order as records arrive. Defaults to false. Relative timing returns HTTP 400 with this option. |
 | `deduplicateById` | Keep the first occurrence of each request ID within the selection. Defaults to false. |
 | `timelineMode` | `0` for concurrent dispatch or `1` for relative, sequential timing. Defaults to the server's `DefaultTimelineMode`, initially `0`. |
 | `parallelism` | Positive worker count, default 1, requests above the limit are rejected. The limit is `MaxParallelism` (default 10). Use 1 for relative timing. |

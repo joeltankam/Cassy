@@ -35,6 +35,11 @@ public sealed class ReplayRunRequest
     public int? Take { get; set; }
 
     /// <summary>
+    /// Dispatch in source order without buffering the full selection. Defaults to false. Incompatible with relative timing.
+    /// </summary>
+    public bool StreamInSourceOrder { get; set; }
+
+    /// <summary>
     /// Skip duplicate request IDs within the selected records.
     /// </summary>
     public bool DeduplicateById { get; set; }

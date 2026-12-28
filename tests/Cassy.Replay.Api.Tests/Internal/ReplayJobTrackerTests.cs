@@ -187,6 +187,21 @@ internal class ReplayJobTrackerTests
         handler.CapturedRequests.Should().HaveCount(3);
     }
 
+    [Test]
+    public async Task StreamingJob_ShouldPreserveSourceOrder()
+    {
+        var (tracker, handler) = CreateTracker(requests:
+        [
+            CreateRecordedRequest(path: "/later") with { CapturedAtUtc = DateTimeOffset.UnixEpoch.AddDays(1) },
+            CreateRecordedRequest(path: "/earlier") with { CapturedAtUtc = DateTimeOffset.UnixEpoch }
+        ]);
+
+        var job = tracker.TryStartJob(new ReplayRunRequest { StreamInSourceOrder = true })!;
+        await WaitForJobAsync(tracker, job.JobId);
+
+        handler.CapturedRequests.Select(r => r.RequestUri!.AbsolutePath).Should().Equal("/later", "/earlier");
+    }
+
     [TestCase(0)]
     [TestCase(1)]
     public async Task ExecuteJob_EnforcesTakeWhenSourceIgnoresIt(int take)

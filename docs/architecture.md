@@ -53,9 +53,11 @@ The [CLI](replay-cli.md) binds the selected source's options before opening it.
 and live replay. Only live replay accepts destination and authentication options.
 The [API](replay-api.md) resolves an `IRequestReader` through dependency injection and
 tracks jobs in memory. Both pass a filtered async sequence to
-[RequestReplayer](../src/Cassy.Replay.Core/RequestReplayer.cs). It collects the
-selection, optionally deduplicates IDs, sorts by capture time, then dispatches
-sequentially with relative timing or through a bounded number of workers.
+[RequestReplayer](../src/Cassy.Replay.Core/RequestReplayer.cs). It applies the read
+limit before optional ID deduplication. By default it sorts the selection by capture
+time, then dispatches sequentially with relative timing or through a bounded number
+of workers. With `StreamInSourceOrder`, workers consume the source directly without
+sorting or retaining the full selection. Relative timing requires sorted playback.
 
 [ReplayRequestBuilder](../src/Cassy.Replay.Core/ReplayRequestBuilder.cs) validates
 each recording and rebuilds its headers and body. It ignores the recorded host.

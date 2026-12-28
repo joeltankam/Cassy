@@ -105,6 +105,7 @@ internal sealed class ReplayJobTracker
             {
                 Mode = timelineMode,
                 MaxRequests = take,
+                StreamInSourceOrder = request.StreamInSourceOrder,
                 DeduplicateById = request.DeduplicateById,
                 CompareStatus = request.CompareStatus,
                 CompareJson = request.CompareJson,

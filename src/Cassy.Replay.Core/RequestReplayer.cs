@@ -60,7 +60,7 @@ public sealed class RequestReplayer : IDisposable
     }
 
     /// <summary>
-    /// Replays the selection in timestamp order. Equal timestamps preserve source order.
+    /// Replays in timestamp order by default, or in source order when streaming. Equal timestamps preserve source order.
     /// With multiple workers, requests can complete in a different order.
     /// </summary>
     /// <param name="requests">An async stream of captured requests to replay.</param>
@@ -72,13 +72,7 @@ public sealed class RequestReplayer : IDisposable
         Action<ReplayOutcome>? onOutcome,
         CancellationToken cancellationToken)
     {
-        var selected = await CollectAndSortAsync(requests, _options.MaxRequests, _options.DeduplicateById, cancellationToken)
-            .ConfigureAwait(false);
-        if (selected.Count == 0)
-        {
-            return new ReplayResult(0, 0, 0);
-        }
-
+        var selected = SelectAsync(requests, _options.MaxRequests, _options.DeduplicateById, _options.StreamInSourceOrder, cancellationToken);
         var relative = _options.Mode == TimelineMode.Relative;
         var parallelOptions = new ParallelOptions
         {
@@ -88,11 +82,13 @@ public sealed class RequestReplayer : IDisposable
 
         // MoveNextAsync is serialized. With one worker a relative delay begins only
         // after the preceding response, while fixed delays pace concurrent dispatches.
+        var total = 0;
         var failed = 0;
         var paced = PaceAsync(selected, relative, _options.DelayMs, cancellationToken);
         await Parallel.ForEachAsync(paced, parallelOptions, async (request, token) =>
         {
             var outcome = await ReplaySingleAsync(request, token).ConfigureAwait(false);
+            Interlocked.Increment(ref total);
             if (!outcome.Success)
             {
                 Interlocked.Increment(ref failed);
@@ -101,7 +97,7 @@ public sealed class RequestReplayer : IDisposable
             onOutcome?.Invoke(outcome);
         }).ConfigureAwait(false);
 
-        return new ReplayResult(selected.Count, selected.Count - failed, failed);
+        return new ReplayResult(total, total - failed, failed);
     }
 
     public void Dispose()
@@ -109,11 +105,12 @@ public sealed class RequestReplayer : IDisposable
         _oauthProvider?.Dispose();
     }
 
-    private static async Task<IReadOnlyList<RecordedRequest>> CollectAndSortAsync(
+    private static async IAsyncEnumerable<RecordedRequest> SelectAsync(
         IAsyncEnumerable<RecordedRequest> requests,
         int? maxRequests,
         bool deduplicate,
-        CancellationToken cancellationToken)
+        bool stream,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (maxRequests is < 0)
@@ -123,10 +120,10 @@ public sealed class RequestReplayer : IDisposable
 
         if (maxRequests == 0)
         {
-            return [];
+            yield break;
         }
 
-        var selected = new List<RecordedRequest>();
+        var selected = stream ? null : new List<RecordedRequest>();
         var seen = deduplicate ? new HashSet<Guid>() : null;
         var ordered = true;
         var read = 0;
@@ -135,8 +132,15 @@ public sealed class RequestReplayer : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             if (seen is null || seen.Add(request.Id))
             {
-                ordered = ordered && (selected.Count == 0 || selected[^1].CapturedAtUtc <= request.CapturedAtUtc);
-                selected.Add(request);
+                if (selected is null)
+                {
+                    yield return request;
+                }
+                else
+                {
+                    ordered = ordered && (selected.Count == 0 || selected[^1].CapturedAtUtc <= request.CapturedAtUtc);
+                    selected.Add(request);
+                }
             }
 
             // The read limit applies before deduplication and sorting.
@@ -148,23 +152,29 @@ public sealed class RequestReplayer : IDisposable
 
         // Skip the extra sort and allocation for already chronological sources.
         // OrderBy is stable, so simultaneous captures retain their source order.
-        return ordered ? selected : selected.OrderBy(static request => request.CapturedAtUtc).ToArray();
+        if (selected is null) yield break;
+        IEnumerable<RecordedRequest> sorted = ordered ? selected : selected.OrderBy(static request => request.CapturedAtUtc);
+        foreach (var request in sorted)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return request;
+        }
     }
 
     private async IAsyncEnumerable<RecordedRequest> PaceAsync(
-        IReadOnlyList<RecordedRequest> requests,
+        IAsyncEnumerable<RecordedRequest> requests,
         bool relative,
         int delayMs,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var fixedDelay = TimeSpan.FromMilliseconds(delayMs);
-        for (var index = 0; index < requests.Count; index++)
+        DateTimeOffset? previous = null;
+        await foreach (var request in requests.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var request = requests[index];
-            if (index > 0)
+            if (previous is { } timestamp)
             {
-                var delay = relative ? request.CapturedAtUtc - requests[index - 1].CapturedAtUtc : fixedDelay;
+                var delay = relative ? request.CapturedAtUtc - timestamp : fixedDelay;
                 if (delay > TimeSpan.Zero)
                 {
                     _logger.LogDebug("Timeline delay: {Delay}ms before request {RequestId}", delay.TotalMilliseconds, request.Id);
@@ -172,6 +182,7 @@ public sealed class RequestReplayer : IDisposable
                 }
             }
 
+            previous = request.CapturedAtUtc;
             yield return request;
         }
     }
@@ -233,7 +244,10 @@ public sealed class RequestReplayer : IDisposable
             if (_options.CompareStatus && expectedStatus is int expected && expected != (int)response.StatusCode)
             {
                 return Failure(ReplayFailureKind.StatusMismatch, $"Expected HTTP {expected}, received HTTP {(int)response.StatusCode}.",
-                    (int)response.StatusCode) with { ExpectedStatusCode = expected };
+                    (int)response.StatusCode) with
+                {
+                    ExpectedStatusCode = expected
+                };
             }
 
             if (_json is not null)

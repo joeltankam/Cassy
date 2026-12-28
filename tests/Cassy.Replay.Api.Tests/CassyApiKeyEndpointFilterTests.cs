@@ -252,6 +252,18 @@ internal class CassyApiKeyEndpointFilterTests
         }
     }
 
+    [Test]
+    public async Task StreamingWithRelativeTimingIsRejected()
+    {
+        var (host, client) = await CreateTestHost();
+        using (host)
+        using (client)
+        {
+            using var response = await client.PostAsJsonAsync("/replay/run", new { dryRun = true, streamInSourceOrder = true, timelineMode = 1 });
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+    }
+
     [TestCase(false, "time")]
     [TestCase(true, " ")]
     public async Task InvalidJsonComparisonIsRejected(bool compareJson, string field)

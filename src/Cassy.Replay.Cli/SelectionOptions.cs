@@ -15,6 +15,7 @@ internal sealed class SelectionOptions(bool send)
         Arity = ArgumentArity.OneOrMore
     };
     private readonly Option<string> _path = new("--path") { Description = "Request path glob." };
+    private readonly Option<bool> _stream = new("--stream") { Description = "Process in source order without buffering and sorting the selection." };
     private readonly Option<bool> _deduplicate = new("--deduplicate") { Description = "Keep the first recording of each request ID." };
     private readonly Option<bool> _compareStatus = new("--compare-status")
     {
@@ -36,6 +37,7 @@ internal sealed class SelectionOptions(bool send)
     public void AddTo(Command command)
     {
         command.Add(_take);
+        command.Add(_stream);
         command.Add(_from);
         command.Add(_to);
         command.Add(_methods);
@@ -65,6 +67,12 @@ internal sealed class SelectionOptions(bool send)
         if (query.From > query.To)
         {
             throw new UsageException("--from must precede or equal --to.");
+        }
+
+        options.StreamInSourceOrder = parse.GetValue(_stream);
+        if (options.StreamInSourceOrder && options.Mode == TimelineMode.Relative)
+        {
+            throw new UsageException("--stream cannot be combined with relative timing.");
         }
 
         options.MaxRequests = query.Take;

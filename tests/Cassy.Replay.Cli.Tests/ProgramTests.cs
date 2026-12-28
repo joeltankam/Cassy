@@ -30,6 +30,7 @@ internal class ProgramTests
         }
     }
 
+    [TestCase("run file --directory . --target http://localhost --stream --timeline relative")]
     [TestCase("preview file --directory . --baseline http://localhost")]
     [TestCase("run file --directory . --target http://localhost --baseline http://localhost --compare-status")]
     [TestCase("run file --directory . --target http://localhost --baseline http://other.invalid/path --compare-json")]
@@ -265,7 +266,7 @@ internal class ProgramTests
                 Id = Guid.NewGuid(), CapturedAtUtc = DateTimeOffset.UtcNow, Method = "POST",
                 Scheme = "https", Host = "localhost", Path = "/hello", Protocol = "HTTP/2"
             }, CancellationToken.None);
-            var (code, output, _) = await InvokeAsync(["preview", "sqlite", "--database", path, "--methods", "GET", "POST"]);
+            var (code, output, _) = await InvokeAsync(["preview", "sqlite", "--database", path, "--stream", "--methods", "GET", "POST"]);
             code.Should().Be(0);
             output.Should().Contain("[PREVIEW] POST /hello");
 
