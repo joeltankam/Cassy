@@ -7,31 +7,38 @@ internal static class ReplayCommand
 {
     public static Command Create(IReplaySourceProvider provider, bool send)
     {
+        var junit = new Option<string>("--junit") { Description = "Write JUnit XML results to a new file." };
         var selection = new SelectionOptions(send);
         var destination = send ? new DestinationOptions() : null;
         var command = SourceCommand.Create(provider, (parse, token) =>
         {
             var options = destination?.Parse(parse) ?? new ReplayOptions { DryRun = true };
             var query = selection.Parse(parse, options);
-            return ExecuteAsync(provider, parse, query, options, token);
+            return ExecuteAsync(provider, parse, query, options, parse.GetValue(junit), token);
         });
 
         selection.AddTo(command);
+        command.Add(junit);
         destination?.AddTo(command);
         return command;
     }
 
     private static async Task<int> ExecuteAsync(
-        IReplaySourceProvider provider, ParseResult parse, RequestQuery query, ReplayOptions options, CancellationToken token)
+        IReplaySourceProvider provider, ParseResult parse, RequestQuery query, ReplayOptions options, string? reportPath, CancellationToken token)
     {
+        using var report = reportPath is null ? null : new JUnitReport(reportPath);
         var reader = provider.CreateReader(parse);
         using var lifetime = reader as IDisposable;
         using var client = new HttpClient(ReplayHttp.CreateHandler());
 
         var console = parse.InvocationConfiguration;
         using var replayer = new RequestReplayer(client, options, NullLogger<RequestReplayer>.Instance);
-        var result = await replayer.ReplayAsync(reader.ReadAsync(query, token), outcome => PrintOutcome(console, outcome), token)
-            .ConfigureAwait(false);
+        var result = await replayer.ReplayAsync(reader.ReadAsync(query, token), outcome =>
+        {
+            report?.Add(outcome);
+            PrintOutcome(console, outcome);
+        }, token).ConfigureAwait(false);
+        report?.Publish(result, options.DryRun, token);
 
         var heading = options.DryRun ? "Preview" : "Replay";
         await console.Output.WriteLineAsync($"{heading} complete: {result.Total} total, {result.Succeeded} succeeded, {result.Failed} failed")

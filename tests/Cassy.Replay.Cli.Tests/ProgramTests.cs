@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.Xml.Linq;
 using FluentAssertions;
 using Cassy.Replay.Cli.Sources;
 using Cassy.Providers.Sqlite;
@@ -68,6 +69,108 @@ internal class ProgramTests
         finally
         {
             Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
+    [Test]
+    public async Task Preview_ShouldPublishJUnitForSuccessAndFailureWithoutRecordingContent()
+    {
+        var directory = Directory.CreateTempSubdirectory("cassy-junit-");
+        try
+        {
+            var id = Guid.NewGuid();
+            var recording = new RecordedRequest
+            {
+                Id = id,
+                CapturedAtUtc = DateTimeOffset.UtcNow,
+                Method = "GET",
+                Scheme = "https",
+                Host = "localhost",
+                Path = "/private-path",
+                QueryString = "?name=private-query",
+                Protocol = "HTTP/2",
+                Response = new() { StatusCode = 200, ElapsedMs = 1 }
+            };
+            var path = Path.Combine(directory.FullName, "report.xml");
+            await System.IO.File.WriteAllTextAsync(Path.Combine(directory.FullName, "one.json"), System.Text.Json.JsonSerializer.Serialize(recording));
+            await System.IO.File.WriteAllTextAsync(Path.Combine(directory.FullName, "two.json"),
+                System.Text.Json.JsonSerializer.Serialize(recording with { Response = null }));
+
+            var (code, _, _) = await InvokeAsync(["preview", "file", "-d", directory.FullName, "--compare-status", "--junit", path]);
+
+            code.Should().Be(1);
+            var xml = XDocument.Load(path);
+            var suite = xml.Root!;
+            suite.Attribute("tests")!.Value.Should().Be("2");
+            suite.Attribute("failures")!.Value.Should().Be("1");
+            suite.Elements("testcase").Select(c => c.Attribute("name")!.Value).Should().Equal(id.ToString(), $"{id} (2)");
+            suite.Descendants("failure").Single().Attribute("type")!.Value.Should().Be("InvalidRecording");
+            xml.ToString().Should().NotContain("private");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task JUnit_ShouldProtectExistingFilesAndDiscardIncompleteReports()
+    {
+        var directory = Directory.CreateTempSubdirectory("cassy-junit-");
+        try
+        {
+            var existing = Path.Combine(directory.FullName, "existing.xml");
+            await System.IO.File.WriteAllTextAsync(existing, "original");
+
+            var (code, _, error) = await InvokeAsync(["preview", "file", "-d", directory.FullName, "--junit", existing]);
+            var (badSource, _, _) = await InvokeAsync(["preview", "file", "-d", Path.Combine(directory.FullName, "missing"),
+                "--junit", Path.Combine(directory.FullName, "partial.xml")]);
+
+            code.Should().Be(1);
+            error.Should().Contain("--junit");
+            badSource.Should().Be(1);
+            (await System.IO.File.ReadAllTextAsync(existing)).Should().Be("original");
+            directory.GetFiles().Should().ContainSingle();
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public void JUnit_ShouldKeepOnlySafeFailureDetailsUnderParallelDelivery()
+    {
+        var directory = Directory.CreateTempSubdirectory("cassy-junit-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "report.xml");
+            using var report = new JUnitReport(path);
+            var request = new RecordedRequest
+            {
+                Id = Guid.NewGuid(),
+                CapturedAtUtc = DateTimeOffset.UtcNow,
+                Method = "GET",
+                Scheme = "http",
+                Host = "localhost",
+                Path = "/private",
+                Protocol = "HTTP/2",
+                Response = new() { StatusCode = 201, ElapsedMs = 1 }
+            };
+
+            Parallel.For(0, 100, _ => report.Add(new ReplayOutcome(request, false, 500, "private diagnostic")
+            {
+                FailureKind = ReplayFailureKind.StatusMismatch
+            }));
+            report.Publish(new ReplayResult(100, 0, 100), false, CancellationToken.None);
+
+            var xml = XDocument.Load(path);
+            xml.Descendants("testcase").Select(c => c.Attribute("name")!.Value).Should().OnlyHaveUniqueItems().And.HaveCount(100);
+            xml.ToString().Should().Contain("Expected HTTP 201, received HTTP 500").And.NotContain("private");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 

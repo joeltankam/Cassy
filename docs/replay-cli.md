@@ -50,6 +50,7 @@ Replace `preview` with `run` and add `--target` to send requests.
 | `--compare-status` | Require a recorded response. For live replay, fail on any difference from its HTTP status code. |
 | `--compare-json` | Require a complete JSON response body. Fail on a different live JSON response. Off by default. |
 | `--ignore-fields` | Space-separated, case-sensitive property names to omit at any depth. Requires `--compare-json`. |
+| `--junit <file>` | Write a JUnit XML report to a new file after preview or live replay. Off by default. |
 
 The reader limits matches before deduplication. Repeated IDs can leave you with fewer than `--take` recordings.
 The engine buffers the selection and sorts by capture time, preserving source
@@ -131,6 +132,26 @@ Both bodies must be UTF-8 JSON within 1 MiB, with unique object keys and at most
 64 levels of nesting. The body determines validity regardless of content type.
 Live body reads get a separate HTTP client timeout. A mismatch reports the recording
 ID without printing body values. Use both comparison flags to check status as well.
+
+## Publish JUnit results
+
+Use a fresh output path in a writable directory. Run against an isolated target and
+collect the XML as a test artifact even when the command exits with a failure.
+
+```bash
+cassy-replay preview file -d ./captures --methods GET --compare-status --junit preview.xml
+cassy-replay run file -d ./captures --methods GET --compare-status --target https://staging.example.com --junit replay.xml
+```
+
+Each completed command writes one suite with one case per selected recording.
+Case names use recording IDs. Repeated IDs get numbered suffixes in completion order.
+Failures identify invalid recordings, authentication, transport, status mismatches
+or JSON comparison failures. Status mismatches include expected and actual codes.
+The report omits paths, headers, bodies, query strings and raw diagnostics.
+
+Cassy refuses an existing report before replay. A canceled or interrupted run has
+no completed report. If publishing fails after dispatch, check the target state
+before retrying a live run. The report option preserves the usual exit codes.
 
 ## Interpret results
 

@@ -10,7 +10,7 @@ The guides describe `master`. Libraries and the replay CLI support .NET 8 and .N
 | I want to… | Follow these guides |
 | --- | --- |
 | Reproduce a bug | [Capture one route](filtering.md) → [Preview](replay-cli.md#select-recordings) → [Replay safely](operations.md#replay-safely) |
-| Check a new deployment | [Record response status](configuration.md) → [Compare deployments](replay-cli.md#compare-deployments) |
+| Check a new deployment | [Record response status](configuration.md) → [Compare deployments](replay-cli.md#compare-deployments) → [JUnit results](replay-cli.md#publish-junit-results) |
 | Automate a replay | [Host the API](replay-api.md) → [Limit concurrent jobs](replay-api.md#bound-memory-and-concurrency) |
 | Investigate missing data | [Find the symptom](troubleshooting.md) → [Read the metrics](observability.md) → [Tune delivery](pipeline.md) |
 | Limit sensitive data | [Redact JSON](configuration.md#redact-json-fields) → [Set retention](operations.md#set-a-retention-policy) |
