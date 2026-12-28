@@ -171,19 +171,20 @@ public sealed class RequestReplayer : IDisposable
 
     private async Task<ReplayOutcome> ReplaySingleAsync(RecordedRequest request, CancellationToken cancellationToken)
     {
+        var stage = ReplayFailureKind.InvalidRecording;
         try
         {
             using var message = new HttpRequestMessage();
             var error = ReplayRequestBuilder.Prepare(message, request, _options);
             if (error is not null)
             {
-                return new ReplayOutcome(request, false, null, error);
+                return Failure(ReplayFailureKind.InvalidRecording, error);
             }
 
             var baseline = _json?.ReadBaseline(request.Response?.Body);
             if (_json is not null && baseline is null)
             {
-                return new ReplayOutcome(request, false, null, "Expected a complete, unredacted JSON response within 1 MiB.");
+                return Failure(ReplayFailureKind.InvalidRecording, "Expected a complete, unredacted JSON response within 1 MiB.");
             }
 
             if (_options.DryRun)
@@ -193,32 +194,26 @@ public sealed class RequestReplayer : IDisposable
             }
 
             message.RequestUri = new Uri(_target!, message.RequestUri!);
-            try
-            {
-                await ApplyAuthenticationAsync(message, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                // A custom provider or signing callback may include credentials in exception text.
-                _logger.LogWarning("Replay target authentication failed ({FailureType})", ex.GetType().Name);
-                return new ReplayOutcome(request, false, null, "Replay target authentication failed.");
-            }
+            stage = ReplayFailureKind.Authentication;
+            await ApplyAuthenticationAsync(message, cancellationToken).ConfigureAwait(false);
+            stage = ReplayFailureKind.Transport;
             using var response = await _httpClient.SendAsync(
                 message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
 
             if (_options.CompareStatus && request.Response is { StatusCode: var expected } &&
                 expected != (int)response.StatusCode)
             {
-                return new ReplayOutcome(request, false, (int)response.StatusCode,
-                    $"Expected HTTP {expected}, received HTTP {(int)response.StatusCode}.");
+                return Failure(ReplayFailureKind.StatusMismatch, $"Expected HTTP {expected}, received HTTP {(int)response.StatusCode}.",
+                    (int)response.StatusCode);
             }
 
             if (_json is not null)
             {
+                stage = ReplayFailureKind.JsonComparison;
                 var difference = await _json.CompareAsync(baseline!.Value, response.Content, _httpClient.Timeout, cancellationToken).ConfigureAwait(false);
                 if (difference is not null)
                 {
-                    return new ReplayOutcome(request, false, (int)response.StatusCode, difference);
+                    return Failure(ReplayFailureKind.JsonComparison, difference, (int)response.StatusCode);
                 }
             }
 
@@ -227,8 +222,20 @@ public sealed class RequestReplayer : IDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "Failed to replay {Method} {Path} ({RequestId})", request.Method, request.Path, request.Id);
-            return new ReplayOutcome(request, false, null, ex.Message);
+            // Parser, handler and credential provider exceptions can include sensitive request data.
+            _logger.LogWarning("Replay failed for {RequestId} during {Stage} ({FailureType})", request.Id, stage, ex.GetType().Name);
+            return Failure(stage, stage switch
+            {
+                ReplayFailureKind.InvalidRecording => "Invalid recorded request.",
+                ReplayFailureKind.Authentication => "Replay target authentication failed.",
+                ReplayFailureKind.JsonComparison => "Could not compare JSON response.",
+                _ => "Replay HTTP request failed."
+            });
+        }
+
+        ReplayOutcome Failure(ReplayFailureKind kind, string error, int? status = null)
+        {
+            return new ReplayOutcome(request, false, status, error) { FailureKind = kind };
         }
     }
 

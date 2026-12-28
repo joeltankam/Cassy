@@ -152,7 +152,8 @@ when the body is complete and has no redactions.
 By default, any received HTTP status counts as a completed exchange. Validation
 errors, transport errors and requested comparisons that fail yield a nonzero
 exit code. Results and summaries go to standard output. Validation errors and
-per-record failures go to standard error. For storage failures, Cassy reports
+per-record failures go to standard error. Replay omits raw exception messages from parsing, authentication and HTTP failures.
+For storage failures, Cassy reports
 the exception type and omits the SDK message, which can include credentials.
 
 The exit code is `0` for success, `1` for a handled failure and `130` when an active command observes cancellation.

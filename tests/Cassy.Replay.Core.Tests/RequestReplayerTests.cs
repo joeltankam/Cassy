@@ -242,6 +242,21 @@ internal class RequestReplayerTests
     }
 
     [Test]
+    public async Task ReplayAsync_ShouldDistinguishInvalidRecordingsFromTransportWithoutExposingExceptionText()
+    {
+        var handler = new FakeHttpMessageHandler(exception: new HttpRequestException("private-transport-data"));
+        using var sut = CreateReplayer(handler);
+        var invalid = CreateRequest(body: new RecordedBody { ContentType = "private content type", Length = 1, Text = "x" });
+        var outcomes = new List<ReplayOutcome>();
+
+        await sut.ReplayAsync(ToAsyncEnumerable([invalid, CreateRequest()]), outcomes.Add, CancellationToken.None);
+
+        outcomes.Select(o => o.FailureKind).Should().Equal(ReplayFailureKind.InvalidRecording, ReplayFailureKind.Transport);
+        outcomes.Should().OnlyContain(o => !o.Error!.Contains("private"));
+        handler.CapturedRequests.Should().ContainSingle();
+    }
+
+    [Test]
     public async Task ReplayAsync_ShouldAccumulateCounts_ForMixedResults()
     {
         // Arrange — first request succeeds, second throws
@@ -392,6 +407,7 @@ internal class RequestReplayerTests
         var outcome = outcomes.Single();
         outcome.StatusCode.Should().Be(200);
         outcome.Success.Should().Be(success);
+        outcome.FailureKind.Should().Be(success ? null : ReplayFailureKind.JsonComparison);
         if (!success) outcome.Error.Should().NotContain("synthetic-private-value");
     }
 
@@ -491,6 +507,7 @@ internal class RequestReplayerTests
         result.Succeeded.Should().Be(success ? 1 : 0);
         result.Failed.Should().Be(success ? 0 : 1);
         outcomes.Single().StatusCode.Should().Be(actual);
+        outcomes.Single().FailureKind.Should().Be(success ? null : ReplayFailureKind.StatusMismatch);
         if (!success) outcomes.Single().Error.Should().Contain($"Expected HTTP {expected}, received HTTP {actual}");
     }
 
@@ -745,6 +762,7 @@ internal class RequestReplayerTests
         var result = await sut.ReplayAsync(ToAsyncEnumerable([CreateRequest("POST", body: body)]), outcomes.Add, CancellationToken.None);
 
         result.Failed.Should().Be(1);
+        outcomes.Single().FailureKind.Should().Be(ReplayFailureKind.Authentication);
         outcomes.Single().Error.Should().Contain("authentication failed").And.NotContain("private-provider-token");
         handler.CapturedRequests.Should().BeEmpty();
         captured.Should().NotBeNull();

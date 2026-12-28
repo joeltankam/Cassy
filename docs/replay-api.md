@@ -208,5 +208,9 @@ compare against the configured server. In comparison mode, missing response meta
 fails validation. Truncated or redacted request bodies fail validation in all modes. Other records continue.
 Complete [synthetic request bodies](configuration.md#substitute-synthetic-request-values) without redactions replay as stored.
 
+The replay engine sets `ReplayOutcome.FailureKind` for invalid recordings, authentication or
+transport failures, status mismatches and JSON comparison failures. Job results aggregate
+these as failures and omit exception messages.
+
 By default, an HTTP error response still counts as a completed exchange.
 Use [status comparison](replay-cli.md#compare-deployments) to detect regressions and follow the [replay checklist](operations.md#replay-safely).
