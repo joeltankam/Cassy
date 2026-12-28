@@ -20,6 +20,12 @@ public sealed class ReplayOptions
     /// </summary>
     public bool CompareStatus { get; set; }
 
+    /// <summary>Require a complete JSON response and compare its structure and values. Defaults to false.</summary>
+    public bool CompareJson { get; set; }
+
+    /// <summary>Case-sensitive JSON property names to omit at any depth during comparison.</summary>
+    public string[] IgnoreFields { get; set; } = [];
+
     /// <summary>
     /// The timeline mode controlling inter-request timing.
     /// Default: <see cref="TimelineMode.None"/>.
@@ -58,6 +64,8 @@ public sealed class ReplayOptions
     internal void Validate()
     {
         var errors = new List<string>();
+        if (IgnoreFields is null || IgnoreFields.Any(string.IsNullOrWhiteSpace) || (!CompareJson && IgnoreFields.Length > 0))
+            errors.Add("IgnoreFields requires CompareJson and non-empty property names.");
         if (MaxRequests < 0) errors.Add("MaxRequests cannot be negative.");
         if (!Enum.IsDefined(Mode)) errors.Add("Mode must be None or Relative.");
         if (Parallelism < 1) errors.Add("Parallelism must be positive.");

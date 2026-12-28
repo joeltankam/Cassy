@@ -16,6 +16,7 @@ internal class RequestReplayerTests
     {
         private readonly HttpStatusCode _statusCode;
         private readonly Exception? _exception;
+        public Func<HttpContent>? ResponseContent { get; init; }
 
         public List<HttpRequestMessage> CapturedRequests { get; } = [];
         /// <summary>Bodies captured before the message is disposed, keyed by request index.</summary>
@@ -42,7 +43,7 @@ internal class RequestReplayerTests
             }
 
             if (_exception is not null) throw _exception;
-            return new HttpResponseMessage(_statusCode);
+            return new HttpResponseMessage(_statusCode) { Content = ResponseContent?.Invoke() };
         }
     }
 
@@ -368,6 +369,85 @@ internal class RequestReplayerTests
         outcomes.Should().Contain(o => o.Error!.Contains("redacted"));
         outcomes.Should().Contain(o => o.Error!.Contains("configured target"));
         handler.CapturedRequests.Should().BeEmpty();
+    }
+
+    [TestCase("""{"items":[{"amount":1.50,"time":1}],"ok":true}""", """{"ok":true, "items":[{"amount":15e-1}]}""", true)]
+    [TestCase("""{"balance":1500}""", """{"balance":150}""", false)]
+    [TestCase("""{"time":1}""", """{"Time":1}""", false)]
+    [TestCase("[1,2]", "[2,1]", false)]
+    [TestCase("9007199254740992", "9007199254740993", false)]
+    [TestCase("null", "null", true)]
+    [TestCase("null", "\"null\"", false)]
+    [TestCase("{}", "synthetic-private-value", false)]
+    [TestCase("{}", """{"time":1,"time":2}""", false)]
+    public async Task CompareJson_ShouldCompareValuesWithoutExposingContent(string expected, string actual, bool success)
+    {
+        var handler = new FakeHttpMessageHandler { ResponseContent = () => new StringContent(actual) };
+        using var sut = CreateReplayer(handler, new ReplayOptions { CompareJson = true, IgnoreFields = ["time"] });
+        var request = WithResponseJson(expected);
+        var outcomes = new List<ReplayOutcome>();
+
+        await sut.ReplayAsync(ToAsyncEnumerable([request]), outcomes.Add, CancellationToken.None);
+
+        var outcome = outcomes.Single();
+        outcome.StatusCode.Should().Be(200);
+        outcome.Success.Should().Be(success);
+        if (!success) outcome.Error.Should().NotContain("synthetic-private-value");
+    }
+
+    private static RecordedRequest WithResponseJson(string text) => CreateRequest() with
+    {
+        Response = new()
+        {
+            StatusCode = 200,
+            ElapsedMs = 1,
+            Body = new() { ContentType = "application/json", Length = text.Length, Text = text }
+        }
+    };
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task CompareJson_ShouldRejectUnusableBaselinesBeforeAuthentication(bool preview)
+    {
+        var handler = new FakeHttpMessageHandler();
+        var authenticated = false;
+        using var sut = CreateReplayer(handler, new ReplayOptions
+        {
+            DryRun = preview,
+            CompareJson = true,
+            Authentication = new() { ConfigureRequest = _ => authenticated = true }
+        });
+        var response = WithResponseJson("{}").Response!;
+        var requests = new[]
+        {
+            CreateRequest(), WithResponseJson("invalid"), WithResponseJson(new string(' ', 1_048_576) + "0"),
+            CreateRequest() with { Response = response with { Body = response.Body! with { Truncated = true } } },
+            CreateRequest() with { Response = response with { Body = response.Body! with { Redacted = true } } }
+        };
+
+        var result = await sut.ReplayAsync(ToAsyncEnumerable(requests), null, CancellationToken.None);
+
+        result.Failed.Should().Be(requests.Length);
+        authenticated.Should().BeFalse();
+        handler.CapturedRequests.Should().BeEmpty();
+    }
+
+    [TestCase(1_048_576, true)]
+    [TestCase(1_048_577, false)]
+    public async Task CompareJson_ShouldBoundUnknownLengthResponses(int length, bool success)
+    {
+        var data = System.Text.Encoding.UTF8.GetBytes("0".PadRight(length));
+        var handler = new FakeHttpMessageHandler { ResponseContent = () => new StreamContent(new NonSeekableStream(data)) };
+        using var sut = CreateReplayer(handler, new ReplayOptions { CompareJson = true });
+
+        var result = await sut.ReplayAsync(ToAsyncEnumerable([WithResponseJson("0")]), null, CancellationToken.None);
+
+        result.Succeeded.Should().Be(success ? 1 : 0);
+    }
+
+    private sealed class NonSeekableStream(byte[] data) : MemoryStream(data)
+    {
+        public override bool CanSeek => false;
     }
 
     [TestCase(200, 200, true)]

@@ -5,7 +5,7 @@
 [![MIT license][license-badge]](#license)
 
 **Record selected ASP.NET Core requests and replay them against an isolated test server.**
-Reproduce a bug, inspect the requests behind it, or compare HTTP status codes before and after a deployment.
+Reproduce a bug, inspect the requests behind it, or compare HTTP status codes and JSON responses before and after a deployment.
 
 [Quick start](#quick-start) · [Documentation](docs/README.md) · [Examples](docs/samples.md)
 

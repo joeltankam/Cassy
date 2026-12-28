@@ -107,6 +107,8 @@ internal sealed class ReplayJobTracker
                 MaxRequests = take,
                 DeduplicateById = request.DeduplicateById,
                 CompareStatus = request.CompareStatus,
+                CompareJson = request.CompareJson,
+                IgnoreFields = request.IgnoreFields,
                 Parallelism = parallelism,
                 DryRun = request.DryRun,
                 TargetBaseUrl = targetBaseUrl,

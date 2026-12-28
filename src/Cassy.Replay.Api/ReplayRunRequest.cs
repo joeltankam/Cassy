@@ -44,6 +44,12 @@ public sealed class ReplayRunRequest
     /// </summary>
     public bool CompareStatus { get; set; }
 
+    /// <summary>Require a complete JSON response and compare its structure and values. Defaults to false.</summary>
+    public bool CompareJson { get; set; }
+
+    /// <summary>Case-sensitive JSON property names to omit at any depth during comparison.</summary>
+    public string[] IgnoreFields { get; set; } = [];
+
     /// <summary>
     /// Timeline mode override. When <c>null</c>, uses the server default.
     /// </summary>

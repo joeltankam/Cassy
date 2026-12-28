@@ -22,6 +22,17 @@ internal sealed class SelectionOptions(bool send)
                            : "Check every selection has a recorded response status."
     };
 
+    private readonly Option<bool> _compareJson = new("--compare-json")
+    {
+        Description = send ? "Compare JSON responses against recorded bodies." : "Check every selection has a complete JSON response."
+    };
+    private readonly Option<string[]> _ignoreFields = new("--ignore-fields")
+    {
+        Description = "Case-sensitive JSON property names to ignore at any depth, separated by spaces.",
+        AllowMultipleArgumentsPerToken = true,
+        Arity = ArgumentArity.OneOrMore
+    };
+
     public void AddTo(Command command)
     {
         command.Add(_take);
@@ -31,6 +42,8 @@ internal sealed class SelectionOptions(bool send)
         command.Add(_path);
         command.Add(_deduplicate);
         command.Add(_compareStatus);
+        command.Add(_compareJson);
+        command.Add(_ignoreFields);
     }
 
     public RequestQuery Parse(ParseResult parse, ReplayOptions options)
@@ -57,6 +70,13 @@ internal sealed class SelectionOptions(bool send)
         options.MaxRequests = query.Take;
         options.DeduplicateById = parse.GetValue(_deduplicate);
         options.CompareStatus = parse.GetValue(_compareStatus);
+        options.CompareJson = parse.GetValue(_compareJson);
+        options.IgnoreFields = parse.GetValue(_ignoreFields) ?? [];
+        if (options.IgnoreFields.Any(string.IsNullOrWhiteSpace) || (!options.CompareJson && options.IgnoreFields.Length > 0))
+        {
+            throw new UsageException("--ignore-fields requires --compare-json and non-empty property names.");
+        }
+
         return query;
     }
 }

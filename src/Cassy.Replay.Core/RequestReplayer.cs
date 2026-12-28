@@ -19,6 +19,7 @@ public sealed class RequestReplayer : IDisposable
     private readonly HttpClient _httpClient;
     private readonly Uri? _target;
     private readonly ReplayOptions _options;
+    private readonly JsonResponseComparison? _json;
     private readonly ILogger<RequestReplayer> _logger;
     private OAuthClientCredentialsProvider? _oauthProvider;
     private object? _oauthLock;
@@ -47,6 +48,7 @@ public sealed class RequestReplayer : IDisposable
 
         _httpClient = httpClient;
         _options = options;
+        _json = options.CompareJson ? new JsonResponseComparison(options.IgnoreFields) : null;
         _logger = logger;
     }
 
@@ -178,6 +180,12 @@ public sealed class RequestReplayer : IDisposable
                 return new ReplayOutcome(request, false, null, error);
             }
 
+            var baseline = _json?.ReadBaseline(request.Response?.Body);
+            if (_json is not null && baseline is null)
+            {
+                return new ReplayOutcome(request, false, null, "Expected a complete, unredacted JSON response within 1 MiB.");
+            }
+
             if (_options.DryRun)
             {
                 _logger.LogInformation("[DRY-RUN] {Method} {Path}", request.Method, request.Path);
@@ -203,6 +211,15 @@ public sealed class RequestReplayer : IDisposable
             {
                 return new ReplayOutcome(request, false, (int)response.StatusCode,
                     $"Expected HTTP {expected}, received HTTP {(int)response.StatusCode}.");
+            }
+
+            if (_json is not null)
+            {
+                var difference = await _json.CompareAsync(baseline!.Value, response.Content, _httpClient.Timeout, cancellationToken).ConfigureAwait(false);
+                if (difference is not null)
+                {
+                    return new ReplayOutcome(request, false, (int)response.StatusCode, difference);
+                }
             }
 
             _logger.LogDebug("Replayed {Method} {Path} → {StatusCode}", request.Method, request.Path, (int)response.StatusCode);

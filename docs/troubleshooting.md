@@ -54,6 +54,7 @@ selection. It cannot prevent duplicate side effects across jobs. See [retry beha
 | Observation | Action |
 | --- | --- |
 | A preview rejects a request | Check the stored path and body. Capture fresh synthetic data if the body was redacted or truncated. |
+| `--compare-json` fails in preview | Check for a full, unredacted JSON response within 1 MiB. Enable both `IncludeResponse` and `IncludeResponseBody` before recording. |
 | `--compare-status` fails in preview | Check for a recorded response. The basic file sample does not capture status. |
 | An HTTP 500 counts as success | Enable [status comparison](replay-cli.md#compare-deployments) to flag a difference from the recorded status. |
 | The target returns 401 | Configure test credentials. Recorded authorization and cookies are stripped during replay. |

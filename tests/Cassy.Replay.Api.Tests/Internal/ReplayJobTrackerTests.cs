@@ -249,6 +249,17 @@ internal class ReplayJobTrackerTests
     }
 
     [Test]
+    public async Task CompareJsonRejectsMissingBaselinesBeforeSending()
+    {
+        var (tracker, handler) = CreateTracker(requests: [CreateRecordedRequest()]);
+        var job = tracker.TryStartJob(new ReplayRunRequest { CompareJson = true, IgnoreFields = ["time"] })!;
+        await WaitForJobAsync(tracker, job.JobId);
+
+        tracker.GetJob(job.JobId)!.Result!.Failed.Should().Be(1);
+        handler.CapturedRequests.Should().BeEmpty();
+    }
+
+    [Test]
     public async Task CompareStatusIncludesMismatchesInJobFailures()
     {
         var request = CreateRecordedRequest() with { Response = new() { StatusCode = 404, ElapsedMs = 5 } };

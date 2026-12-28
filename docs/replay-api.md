@@ -195,6 +195,12 @@ configured, only `dryRun: true` is allowed. Live replay is the default when
 | `parallelism` | Positive worker count, default 1, requests above the limit are rejected. The limit is `MaxParallelism` (default 10). Use 1 for relative timing. |
 | `dryRun` | Validate requests and log methods and paths without sending traffic. |
 | `compareStatus` | Require a recorded status code. Count differing live status codes as failures. Defaults to false. |
+| `compareJson` | Require and compare complete JSON response bodies up to 1 MiB. Defaults to false. |
+| `ignoreFields` | Array of case-sensitive JSON property names to ignore at every depth. Requires `compareJson`. |
+
+For example, after enabling both `IncludeResponse` and `IncludeResponseBody`, submit
+`{"methods":["GET"],"take":20,"compareJson":true,"ignoreFields":["traceId"]}`.
+See [comparison rules](replay-cli.md#compare-deployments) for validation and limits.
 
 For a status comparison, capture response metadata with `IncludeResponse`
 enabled. Submit `{"methods":["GET"],"take":20,"compareStatus":true}` to

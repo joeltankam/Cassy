@@ -48,6 +48,8 @@ Replace `preview` with `run` and add `--target` to send requests.
 | `--take 50` | Stop after the first 50 matches in source order. Zero sends nothing. |
 | `--deduplicate` | Keep the first occurrence of each request ID within the selection. |
 | `--compare-status` | Require a recorded response. For live replay, fail on any difference from its HTTP status code. |
+| `--compare-json` | Require a complete JSON response body. Fail on a different live JSON response. Off by default. |
+| `--ignore-fields` | Space-separated, case-sensitive property names to omit at any depth. Requires `--compare-json`. |
 
 The reader limits matches before deduplication. Repeated IDs can leave you with fewer than `--take` recordings.
 The engine buffers the selection and sorts by capture time, preserving source
@@ -108,8 +110,27 @@ cassy-replay run file -d ./captures --methods GET --compare-status --take 20 --t
 
 With `--compare-status`, a recorded 404 replayed as 404 passes, while a
 recorded 201 replayed as 200 fails. Missing response metadata fails that
-record without sending it. Other records continue. The comparison ignores
-response bodies and elapsed time.
+record without sending it. Other records continue. Status comparison alone ignores response bodies and elapsed time.
+
+To catch a changed balance even when both responses are HTTP 200, also enable
+`Capture.IncludeResponseBody` for the endpoints you need. Review [redaction](filtering.md)
+before storing response data. Select only endpoints that return JSON.
+
+```bash
+cassy-replay preview file -d ./captures --methods GET --compare-json --take 20
+cassy-replay run file -d ./captures --methods GET --compare-status --compare-json --ignore-fields timestamp traceId --take 20 --target https://staging.example.com
+```
+
+JSON comparison ignores whitespace, object property order and equivalent decimal
+spellings such as `1.50` and `15e-1`. Array order, property case and value types matter.
+An ignored property can be absent on either side, including inside array elements.
+Names apply everywhere, so avoid ignoring a name shared by meaningful fields.
+
+Missing, truncated, redacted, invalid or oversized recorded JSON fails before sending.
+Both bodies must be UTF-8 JSON within 1 MiB, with unique object keys and at most
+64 levels of nesting. The body determines validity regardless of content type.
+Live body reads get a separate HTTP client timeout. A mismatch reports the recording
+ID without printing body values. Use both comparison flags to check status as well.
 
 ## Interpret results
 

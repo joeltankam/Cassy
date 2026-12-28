@@ -127,6 +127,12 @@ public static class CassyReplayEndpointRouteBuilderExtensions
             return Results.BadRequest("Use an ordered time range and a non-negative take.");
         }
 
+        if (request.IgnoreFields is null || request.IgnoreFields.Any(string.IsNullOrWhiteSpace) ||
+            (!request.CompareJson && request.IgnoreFields.Length > 0))
+        {
+            return Results.BadRequest("ignoreFields requires compareJson and non-empty property names.");
+        }
+
         if (request.Take > options.MaxRecords)
         {
             return Results.BadRequest($"take cannot exceed {options.MaxRecords} records.");

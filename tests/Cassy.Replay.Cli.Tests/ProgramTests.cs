@@ -29,6 +29,7 @@ internal class ProgramTests
         }
     }
 
+    [TestCase("preview file --directory . --ignore-fields time")]
     [TestCase("preview file --directory . --take -1")]
     [TestCase("preview file --directory . --target http://localhost")]
     [TestCase("run file --directory .")]
@@ -133,6 +134,10 @@ internal class ProgramTests
             var (strictCode, strictOutput, _) = await InvokeAsync(["preview", "sqlite", "--database", path, "--compare-status"]);
             strictCode.Should().Be(1);
             strictOutput.Should().Contain("1 failed");
+
+            var (jsonCode, _, error) = await InvokeAsync(["preview", "sqlite", "--database", path, "--compare-json", "--ignore-fields", "time", "id"]);
+            jsonCode.Should().Be(1);
+            error.Should().Contain("JSON response");
         }
         finally
         {
