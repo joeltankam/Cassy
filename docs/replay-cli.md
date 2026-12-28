@@ -50,6 +50,7 @@ Replace `preview` with `run` and add `--target` to send requests.
 | `--compare-status` | Require a recorded response. For live replay, fail on any difference from its HTTP status code. |
 | `--compare-json` | Require a complete JSON response body. Fail on a different live JSON response. Off by default. |
 | `--ignore-fields` | Space-separated, case-sensitive property names to omit at any depth. Requires `--compare-json`. |
+| `--fail-empty` | Return exit code 1 when no recordings match. Off by default. |
 | `--junit <file>` | Write a JUnit XML report to a new file after preview or live replay. Off by default. |
 
 The reader limits matches before deduplication. Repeated IDs can leave you with fewer than `--take` recordings.
@@ -165,11 +166,14 @@ Use a fresh output path in a writable directory. Run against an isolated target 
 collect the XML as a test artifact even when the command exits with a failure.
 
 ```bash
-cassy-replay preview file -d ./captures --methods GET --compare-status --junit preview.xml
-cassy-replay run file -d ./captures --methods GET --compare-status --target https://staging.example.com --junit replay.xml
+cassy-replay preview file -d ./captures --methods GET --compare-status --fail-empty --junit preview.xml
+cassy-replay run file -d ./captures --methods GET --compare-status --fail-empty --target https://staging.example.com --junit replay.xml
 ```
 
 Each completed command writes one suite with one case per selected recording.
+Use `--fail-empty` in CI to catch an empty directory or a filter that matched nothing.
+In that case the report contains one failed `Selection` case of type `EmptySelection`
+and the console still counts zero requests. By default an empty selection succeeds with zero cases.
 Case names use recording IDs. Repeated IDs get numbered suffixes in completion order.
 Failures identify invalid recordings, authentication, transport, baseline failures, status mismatches
 or JSON comparison failures. Status mismatches include expected and actual codes.

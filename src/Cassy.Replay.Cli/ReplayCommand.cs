@@ -7,6 +7,7 @@ internal static class ReplayCommand
 {
     public static Command Create(IReplaySourceProvider provider, bool send)
     {
+        var failEmpty = new Option<bool>("--fail-empty") { Description = "Fail when the selection contains no recordings." };
         var junit = new Option<string>("--junit") { Description = "Write JUnit XML results to a new file." };
         var baseline = new Option<string>("--baseline") { Description = "Compare against a second isolated HTTP(S) origin instead of stored responses." };
         var selection = new SelectionOptions(send);
@@ -23,11 +24,12 @@ internal static class ReplayCommand
                 if (!options.CompareStatus && !options.CompareJson)
                     throw new UsageException("--baseline requires --compare-status or --compare-json.");
             }
-            return ExecuteAsync(provider, parse, query, options, parse.GetValue(junit), origin, token);
+            return ExecuteAsync(provider, parse, query, options, parse.GetValue(junit), origin, parse.GetValue(failEmpty), token);
         });
 
         selection.AddTo(command);
         command.Add(junit);
+        command.Add(failEmpty);
         if (send) command.Add(baseline);
         destination?.AddTo(command);
         return command;
@@ -35,7 +37,7 @@ internal static class ReplayCommand
 
     private static async Task<int> ExecuteAsync(
         IReplaySourceProvider provider, ParseResult parse, RequestQuery query, ReplayOptions options,
-        string? reportPath, Uri? baselineOrigin, CancellationToken token)
+        string? reportPath, Uri? baselineOrigin, bool failEmpty, CancellationToken token)
     {
         using var report = reportPath is null ? null : new JUnitReport(reportPath);
         var reader = provider.CreateReader(parse);
@@ -51,12 +53,17 @@ internal static class ReplayCommand
             report?.Add(outcome);
             PrintOutcome(console, outcome);
         }, token).ConfigureAwait(false);
-        report?.Publish(result, options.DryRun, token);
+        var emptyFailure = failEmpty && result.Total == 0;
+        report?.Publish(result, options.DryRun, emptyFailure, token);
+        if (emptyFailure)
+        {
+            await console.Error.WriteLineAsync("No recordings matched the selection (--fail-empty).").ConfigureAwait(false);
+        }
 
         var heading = options.DryRun ? "Preview" : "Replay";
         await console.Output.WriteLineAsync($"{heading} complete: {result.Total} total, {result.Succeeded} succeeded, {result.Failed} failed")
             .ConfigureAwait(false);
-        return result.Failed == 0 ? 0 : 1;
+        return result.Failed == 0 && !emptyFailure ? 0 : 1;
     }
 
     private static void PrintOutcome(InvocationConfiguration console, ReplayOutcome outcome)

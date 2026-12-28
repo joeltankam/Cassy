@@ -117,6 +117,36 @@ internal class ProgramTests
         }
     }
 
+    [TestCase(true, true)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(false, false)]
+    public async Task EmptySelection_ShouldFailOnlyWhenRequested(bool preview, bool failEmpty)
+    {
+        var directory = Directory.CreateTempSubdirectory("cassy-empty-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "report.xml");
+            var arguments = new List<string> { preview ? "preview" : "run", "file", "-d", directory.FullName, "--junit", path };
+            if (!preview) arguments.AddRange(["--target", "http://127.0.0.1:5080"]);
+            if (failEmpty) arguments.Add("--fail-empty");
+
+            var (code, output, error) = await InvokeAsync(arguments.ToArray());
+
+            code.Should().Be(failEmpty ? 1 : 0);
+            output.Should().Contain("0 total");
+            error.Contains("--fail-empty").Should().Be(failEmpty);
+            var xml = XDocument.Load(path);
+            xml.Root!.Attribute("failures")!.Value.Should().Be(failEmpty ? "1" : "0");
+            xml.Descendants("testcase").Should().HaveCount(failEmpty ? 1 : 0);
+            if (failEmpty) xml.Descendants("failure").Single().Attribute("type")!.Value.Should().Be("EmptySelection");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Test]
     public async Task JUnit_ShouldProtectExistingFilesAndDiscardIncompleteReports()
     {
@@ -167,7 +197,7 @@ internal class ProgramTests
                 ExpectedStatusCode = 201,
                 FailureKind = ReplayFailureKind.StatusMismatch
             }));
-            report.Publish(new ReplayResult(100, 0, 100), false, CancellationToken.None);
+            report.Publish(new ReplayResult(100, 0, 100), false, false, CancellationToken.None);
 
             var xml = XDocument.Load(path);
             xml.Descendants("testcase").Select(c => c.Attribute("name")!.Value).Should().OnlyHaveUniqueItems().And.HaveCount(100);

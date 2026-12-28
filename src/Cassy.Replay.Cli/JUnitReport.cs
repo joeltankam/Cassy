@@ -38,7 +38,7 @@ internal sealed class JUnitReport : IDisposable
         }
     }
 
-    public void Publish(ReplayResult result, bool preview, CancellationToken token)
+    public void Publish(ReplayResult result, bool preview, bool emptyFailure, CancellationToken token)
     {
         try
         {
@@ -47,10 +47,18 @@ internal sealed class JUnitReport : IDisposable
             {
                 writer.WriteStartElement("testsuite");
                 writer.WriteAttributeString("name", name);
-                writer.WriteAttributeString("tests", result.Total.ToString(CultureInfo.InvariantCulture));
-                writer.WriteAttributeString("failures", result.Failed.ToString(CultureInfo.InvariantCulture));
+                writer.WriteAttributeString("tests", emptyFailure ? "1" : result.Total.ToString(CultureInfo.InvariantCulture));
+                writer.WriteAttributeString("failures", emptyFailure ? "1" : result.Failed.ToString(CultureInfo.InvariantCulture));
                 writer.WriteAttributeString("errors", "0");
                 writer.WriteAttributeString("skipped", "0");
+                if (emptyFailure)
+                {
+                    writer.WriteStartElement("testcase");
+                    writer.WriteAttributeString("classname", name);
+                    writer.WriteAttributeString("name", "Selection");
+                    WriteFailure(writer, "EmptySelection", "No recordings matched the selection.");
+                    writer.WriteEndElement();
+                }
                 var occurrences = new Dictionary<Guid, int>();
                 foreach (var entry in _entries)
                 {
@@ -65,11 +73,7 @@ internal sealed class JUnitReport : IDisposable
                         var message = failure == ReplayFailureKind.StatusMismatch
                             ? $"Expected HTTP {entry.Expected}, received HTTP {entry.Actual}."
                             : failure.ToString();
-                        writer.WriteStartElement("failure");
-                        writer.WriteAttributeString("type", failure.ToString());
-                        writer.WriteAttributeString("message", message);
-                        writer.WriteString(message);
-                        writer.WriteEndElement();
+                        WriteFailure(writer, failure.ToString(), message);
                     }
                     writer.WriteEndElement();
                 }
@@ -84,6 +88,15 @@ internal sealed class JUnitReport : IDisposable
         {
             throw new UsageException("Replay completed but the JUnit report could not be published.");
         }
+    }
+
+    private static void WriteFailure(XmlWriter writer, string type, string message)
+    {
+        writer.WriteStartElement("failure");
+        writer.WriteAttributeString("type", type);
+        writer.WriteAttributeString("message", message);
+        writer.WriteString(message);
+        writer.WriteEndElement();
     }
 
     public void Dispose()
