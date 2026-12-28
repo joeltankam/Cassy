@@ -33,4 +33,8 @@ public sealed record RecordedBody
     /// <summary>One or more values were removed, or the body could not be safely filtered.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Redacted { get; init; }
+
+    /// <summary>One or more request values were replaced with synthetic strings. Redaction and truncation still prevent replay.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Synthetic { get; init; }
 }

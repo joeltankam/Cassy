@@ -206,6 +206,7 @@ For a status comparison, capture response metadata with `IncludeResponse`
 enabled. Submit `{"methods":["GET"],"take":20,"compareStatus":true}` to
 compare against the configured server. In comparison mode, missing response metadata
 fails validation. Truncated or redacted request bodies fail validation in all modes. Other records continue.
+Complete [synthetic request bodies](configuration.md#substitute-synthetic-request-values) without redactions replay as stored.
 
 By default, an HTTP error response still counts as a completed exchange.
 Use [status comparison](replay-cli.md#compare-deployments) to detect regressions and follow the [replay checklist](operations.md#replay-safely).

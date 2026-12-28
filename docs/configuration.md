@@ -95,6 +95,7 @@ Configure these under `Cassy:Capture`.
 | `QueryParameterDenyList` | `List<string>` | [Default names](#default-exclusions) | Omit all occurrences of matching query parameters |
 | `BodyExcludePathPatterns` | `List<string>` | `/replay/run` with or without a trailing slash | Skip both bodies but retain metadata for matching paths |
 | `JsonPropertyDenyList` | `List<string>` | `[]` | Replace matching JSON values with `null` at any depth in both directions |
+| `JsonPropertySubstitutions` | `Dictionary<string, string>` | `{}` | Store synthetic strings in requests and `null` in responses for matching JSON fields |
 | `IncludeQueryString` | `bool` | `true` | Capture the query string |
 | `IncludeBody` | `bool` | `true` | Capture the request body |
 | `MaxBodySizeBytes` | `int` | `1048576` (1 MiB) | Truncate recorded requests above this limit |
@@ -155,6 +156,35 @@ does not prevent status comparison.
 This option does not filter plain text, form data, JSON embedded inside strings,
 or data sent with a different media type. For sensitive routes where the content
 type cannot be trusted, exclude the entire body with `BodyExcludePathPatterns`.
+
+### Substitute synthetic request values
+
+When a test system requires an email address, store a test value at capture time.
+
+```json
+{
+  "Cassy": {
+    "Capture": {
+      "JsonPropertySubstitutions": {
+        "email": "demo@example.invalid"
+      }
+    }
+  }
+}
+```
+
+For a request containing `{"user":{"email":"original@example.invalid"}}`, the recording
+contains `{"user":{"email":"demo@example.invalid"}}`. Only the stored copy changes.
+The replacement is always a JSON string, even when the matched value was an object.
+Names match case-insensitively at every depth. If a response echoes the same field,
+the recorded response uses `null` and is marked redacted.
+
+`RecordedBody.Synthetic` identifies substituted requests. `Length` still reports the
+original byte count. Replay sends the stored text with its actual encoded length.
+`JsonPropertyDenyList` wins on overlap. Any redaction, truncation, malformed JSON
+or expansion beyond the capture limit blocks replay. Substitutions apply to the
+same declared JSON media types as redaction. Use only synthetic values and verify
+the target accepts them. This setting cannot restore values in older recordings.
 
 ### Route filters
 

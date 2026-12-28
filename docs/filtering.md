@@ -72,6 +72,7 @@ A question mark matches one character.
 A nonempty header allow list restricts capture to matching names. The deny
 list always wins. Query exclusions use exact, case-insensitive decoded names.
 Body exclusions apply to both directions and retain metadata.
+Use [synthetic substitutions](configuration.md#substitute-synthetic-request-values) for replayable test strings.
 Use [JSON redaction](configuration.md#redact-json-fields) for individual
 properties. Exclude the whole body for sensitive form submissions.
 

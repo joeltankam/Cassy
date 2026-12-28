@@ -146,6 +146,8 @@ A zero total means nothing matched. Check the [directory and filters](troublesho
 Preview validates each request without authenticating or contacting a target.
 It omits query strings. Both commands reject invalid recorded paths and truncated or
 [redacted](configuration.md#redact-json-fields) request bodies. An intentionally omitted body is still replayed as empty.
+[Substituted requests](configuration.md#substitute-synthetic-request-values) replay with their stored test strings
+when the body is complete and has no redactions.
 
 By default, any received HTTP status counts as a completed exchange. Validation
 errors, transport errors and requested comparisons that fail yield a nonzero

@@ -46,24 +46,25 @@ internal static class BodyCapture
         var captured = Math.Min(limit, buffer.WrittenCount);
         var observed = bodyLength ?? buffer.WrittenCount;
         return BuildBody(buffer.WrittenSpan[..captured], observed, observed > captured,
-            request.ContentType, options, options.MaxBodySizeBytes);
+            request.ContentType, options, isRequest: true);
     }
 
     public static RecordedBody ReadResponse(ResponseCaptureStream stream, string? contentType, CassyCaptureOptions options)
     {
         return BuildBody(stream.CapturedBytes, stream.TotalBytesWritten, stream.Truncated,
-            contentType, options, options.MaxResponseBodySizeBytes);
+            contentType, options, isRequest: false);
     }
 
     private static RecordedBody BuildBody(ReadOnlySpan<byte> data, long length, bool truncated,
-        string? contentType, CassyCaptureOptions options, int maxBytes)
+        string? contentType, CassyCaptureOptions options, bool isRequest)
     {
         string? text = null;
         string? binary = null;
         var redacted = false;
+        var synthetic = false;
 
         // Filtering takes precedence even if a custom binary pattern matches JSON.
-        if (options.JsonPropertyDenyList.Count > 0 && JsonBodyFilter.IsJson(contentType))
+        if ((options.JsonPropertyDenyList.Count > 0 || options.JsonPropertySubstitutions.Count > 0) && JsonBodyFilter.IsJson(contentType))
         {
             if (truncated)
             {
@@ -71,7 +72,7 @@ internal static class BodyCapture
             }
             else
             {
-                (text, redacted) = JsonBodyFilter.Filter(data, options.JsonPropertyDenyList, maxBytes);
+                (text, redacted, synthetic) = JsonBodyFilter.Filter(data, options, isRequest);
             }
         }
         else if (new ContentTypeClassifier(options.BinaryContentTypePatterns).IsBinary(contentType))
@@ -90,7 +91,8 @@ internal static class BodyCapture
             Text = text,
             Base64Bytes = binary,
             Truncated = truncated,
-            Redacted = redacted
+            Redacted = redacted,
+            Synthetic = synthetic
         };
     }
 }

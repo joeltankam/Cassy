@@ -418,7 +418,57 @@ internal class CassyMiddlewareTests
         capture.Body.Redacted.Should().BeFalse();
     }
 
-    private static async Task<RecordedRequest> EchoJsonAsync(string input, string mediaType, int limit)
+    [Test]
+    public async Task Substitutions_ShouldReplaceRequestValuesAndRedactEchoedFields()
+    {
+        const string input = """{"nested":[{"Email":"private","e\u006dail":{"other":1}}],"amount":1.20}""";
+        const string substitute = "demo\"user@example.invalid";
+
+        var recording = await EchoJsonAsync(input, "application/json", 4096, capture =>
+        {
+            capture.JsonPropertyDenyList.Clear();
+            capture.JsonPropertySubstitutions.Add("email", substitute);
+        });
+
+        recording.Body!.Synthetic.Should().BeTrue();
+        recording.Body.Redacted.Should().BeFalse();
+        recording.Body.Length.Should().Be(Encoding.UTF8.GetByteCount(input));
+        recording.Body.Text.Should().Contain("1.20").And.NotContain("private");
+        using var json = System.Text.Json.JsonDocument.Parse(recording.Body.Text!);
+        json.RootElement.GetProperty("nested")[0].EnumerateObject().Select(p => p.Value.GetString()).Should().Equal(substitute, substitute);
+        recording.Response!.Body!.Text.Should().Be("""{"nested":[{"Email":null,"e\u006dail":null}],"amount":1.20}""");
+        recording.Response.Body.Redacted.Should().BeTrue();
+        recording.Response.Body.Synthetic.Should().BeFalse();
+    }
+
+    [Test]
+    public async Task Substitutions_ShouldNeverOverrideRedaction()
+    {
+        var recording = await EchoJsonAsync("""{"email":"private","Token":"private"}""", "application/problem+json", 4096, capture =>
+        {
+            capture.JsonPropertySubstitutions.Add("Email", "demo");
+            capture.JsonPropertySubstitutions.Add("TOKEN", "ignored");
+        });
+
+        recording.Body!.Text.Should().Be("""{"email":"demo","Token":null}""");
+        recording.Body.Synthetic.Should().BeTrue();
+        recording.Body.Redacted.Should().BeTrue();
+    }
+
+    [TestCase("{\"email\":0}", 11)]
+    [TestCase("{\"email\":0}", 10)]
+    [TestCase("{\"email\":0", 4096)]
+    public async Task Substitutions_ShouldSuppressInvalidTruncatedOrExpandedBodies(string input, int limit)
+    {
+        var recording = await EchoJsonAsync(input, "application/json", limit,
+            capture => capture.JsonPropertySubstitutions.Add("email", "demo@example.invalid"));
+
+        recording.Body!.Text.Should().BeNull();
+        recording.Body.Redacted.Should().BeTrue();
+        recording.Body.Synthetic.Should().BeFalse();
+    }
+
+    private static async Task<RecordedRequest> EchoJsonAsync(string input, string mediaType, int limit, Action<CassyCaptureOptions>? configure = null)
     {
         var (host, client, writer) = await CreateTestHost(options =>
         {
@@ -428,6 +478,7 @@ internal class CassyMiddlewareTests
             options.Capture.MaxResponseBodySizeBytes = limit;
             options.Capture.BinaryContentTypePatterns.Add("application/*");
             options.Capture.JsonPropertyDenyList = ["password", "token"];
+            configure?.Invoke(options.Capture);
         }, context =>
         {
             context.Response.ContentType = context.Request.ContentType;

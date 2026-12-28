@@ -57,6 +57,12 @@ public sealed class CassyCaptureOptions
     public List<string> JsonPropertyDenyList { get; set; } = [];
 
     /// <summary>
+    /// Replace matching request properties with replayable synthetic strings. Matching response properties become null.
+    /// Names are case-insensitive at any depth. The deny list takes precedence. Empty by default.
+    /// </summary>
+    public Dictionary<string, string> JsonPropertySubstitutions { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Whether to capture the request body. Default: <c>true</c>.
     /// </summary>
     public bool IncludeBody { get; set; } = true;

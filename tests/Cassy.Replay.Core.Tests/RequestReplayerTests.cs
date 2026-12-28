@@ -450,6 +450,32 @@ internal class RequestReplayerTests
         public override bool CanSeek => false;
     }
 
+    [Test]
+    public async Task ReplayAsync_ShouldSendOnlyCompleteSyntheticBodies()
+    {
+        const string text = """{"name":"demo"}""";
+        var body = new RecordedBody
+        {
+            ContentType = "application/json",
+            Text = text,
+            Synthetic = true,
+            Length = 42
+        };
+        var handler = new FakeHttpMessageHandler();
+        using var sut = CreateReplayer(handler);
+        var requests = new[]
+        {
+            CreateRequest("POST", body: body),
+            CreateRequest("POST", body: body with { Redacted = true }),
+            CreateRequest("POST", body: body with { Truncated = true })
+        };
+
+        var result = await sut.ReplayAsync(ToAsyncEnumerable(requests), null, CancellationToken.None);
+
+        result.Should().Be(new ReplayResult(3, 1, 2));
+        handler.CapturedBodies.Single().Should().Equal(System.Text.Encoding.UTF8.GetBytes(text));
+    }
+
     [TestCase(200, 200, true)]
     [TestCase(404, 404, true)]
     [TestCase(201, 200, false)]

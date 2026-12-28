@@ -45,6 +45,7 @@ internal class CassyServiceCollectionExtensionsTests
         {
             ["Filters:PathIncludePatterns:0"] = "/orders/**",
             ["Filters:Methods:0"] = "GET",
+            ["Capture:JsonPropertySubstitutions:Email"] = "test@example.invalid",
             ["Capture:HeaderDenyList:0"] = "X-Internal"
         }).Build();
         var services = new ServiceCollection();
@@ -53,6 +54,7 @@ internal class CassyServiceCollectionExtensionsTests
         var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<CassyOptions>>().Value;
         options.Filters.PathIncludePatterns.Should().Equal("/orders/**");
         options.Filters.Methods.Should().Equal("GET");
+        options.Capture.JsonPropertySubstitutions["email"].Should().Be("test@example.invalid");
         options.Capture.HeaderDenyList.Should().Contain("Authorization").And.Contain("X-Internal");
     }
 
