@@ -18,13 +18,13 @@ internal sealed class SelectionOptions(bool send)
     private readonly Option<bool> _deduplicate = new("--deduplicate") { Description = "Keep the first recording of each request ID." };
     private readonly Option<bool> _compareStatus = new("--compare-status")
     {
-        Description = send ? "Fail on missing or mismatched recorded status codes."
+        Description = send ? "Fail on missing or mismatched status codes."
                            : "Check every selection has a recorded response status."
     };
 
     private readonly Option<bool> _compareJson = new("--compare-json")
     {
-        Description = send ? "Compare JSON responses against recorded bodies." : "Check every selection has a complete JSON response."
+        Description = send ? "Compare JSON responses against recorded bodies or a live baseline." : "Check every selection has a complete JSON response."
     };
     private readonly Option<string[]> _ignoreFields = new("--ignore-fields")
     {

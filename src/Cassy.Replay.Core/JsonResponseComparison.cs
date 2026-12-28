@@ -28,13 +28,13 @@ internal sealed class JsonResponseComparison(IEnumerable<string> ignoreFields)
         }
     }
 
-    public async Task<string?> CompareAsync(
-        ReadOnlyMemory<byte> baseline, HttpContent content, TimeSpan timeout, CancellationToken cancellationToken)
+    public async Task<(ReadOnlyMemory<byte>? Json, string? Error)> ReadAsync(
+        HttpContent content, TimeSpan timeout, CancellationToken cancellationToken)
     {
         const string tooLarge = "JSON response exceeds 1 MiB.";
         if (content.Headers.ContentLength > MaxBytes)
         {
-            return tooLarge;
+            return (null, tooLarge);
         }
 
         // ResponseHeadersRead ends HttpClient's timeout at the headers. Bound the body read separately.
@@ -52,22 +52,21 @@ internal sealed class JsonResponseComparison(IEnumerable<string> ignoreFields)
                 if (count == 0)
                 {
                     var actual = Normalize(buffer.WrittenMemory);
-                    if (actual is null) return "Invalid JSON response.";
-                    return baseline.Span.SequenceEqual(actual.Value.Span) ? null : "JSON response differs from the recording.";
+                    return actual is null ? (null, "Invalid JSON response.") : (actual, null);
                 }
 
                 buffer.Advance(count);
             }
 
-            return tooLarge;
+            return (null, tooLarge);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return "JSON response read timed out.";
+            return (null, "JSON response read timed out.");
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException)
         {
-            return "Could not read JSON response.";
+            return (null, "Could not read JSON response.");
         }
     }
 

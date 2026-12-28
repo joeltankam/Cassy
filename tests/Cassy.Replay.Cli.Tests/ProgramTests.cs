@@ -30,6 +30,10 @@ internal class ProgramTests
         }
     }
 
+    [TestCase("preview file --directory . --baseline http://localhost")]
+    [TestCase("run file --directory . --target http://localhost --baseline http://localhost --compare-status")]
+    [TestCase("run file --directory . --target http://localhost --baseline http://other.invalid/path --compare-json")]
+    [TestCase("run file --directory . --target http://localhost --baseline http://other.invalid")]
     [TestCase("preview file --directory . --ignore-fields time")]
     [TestCase("preview file --directory . --take -1")]
     [TestCase("preview file --directory . --target http://localhost")]
@@ -160,6 +164,7 @@ internal class ProgramTests
 
             Parallel.For(0, 100, _ => report.Add(new ReplayOutcome(request, false, 500, "private diagnostic")
             {
+                ExpectedStatusCode = 201,
                 FailureKind = ReplayFailureKind.StatusMismatch
             }));
             report.Publish(new ReplayResult(100, 0, 100), false, CancellationToken.None);

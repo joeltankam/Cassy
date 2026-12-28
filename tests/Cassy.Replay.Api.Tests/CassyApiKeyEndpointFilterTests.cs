@@ -265,6 +265,8 @@ internal class CassyApiKeyEndpointFilterTests
         }
     }
 
+    [TestCase("baseline", "https://other.invalid")]
+    [TestCase("baselineClient", "https://other.invalid")]
     [TestCase("targetBaseUrl", "https://other.invalid")]
     [TestCase("authBearerToken", "token")]
     [TestCase("authentication", "{}")]

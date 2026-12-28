@@ -16,9 +16,15 @@ public sealed class ReplayOptions
     public bool DeduplicateById { get; set; }
 
     /// <summary>
-    /// Require a recorded response and count different HTTP status codes as failures.
+    /// Count differences from the recorded or live baseline status as failures.
     /// </summary>
     public bool CompareStatus { get; set; }
+
+    /// <summary>
+    /// Optional caller-owned client with its own HTTP(S) origin. Use its responses in place of recorded baselines.
+    /// Disable automatic redirects and cookie storage. Target authentication is never applied to this client.
+    /// </summary>
+    public HttpClient? BaselineClient { get; set; }
 
     /// <summary>Require a complete JSON response and compare its structure and values. Defaults to false.</summary>
     public bool CompareJson { get; set; }
@@ -66,6 +72,8 @@ public sealed class ReplayOptions
         var errors = new List<string>();
         if (IgnoreFields is null || IgnoreFields.Any(string.IsNullOrWhiteSpace) || (!CompareJson && IgnoreFields.Length > 0))
             errors.Add("IgnoreFields requires CompareJson and non-empty property names.");
+        if (BaselineClient is not null && (!CompareStatus && !CompareJson || !ReplayHttp.TryOrigin(BaselineClient.BaseAddress?.AbsoluteUri, out _)))
+            errors.Add("BaselineClient requires an HTTP(S) origin and at least one comparison.");
         if (MaxRequests < 0) errors.Add("MaxRequests cannot be negative.");
         if (!Enum.IsDefined(Mode)) errors.Add("Mode must be None or Relative.");
         if (Parallelism < 1) errors.Add("Parallelism must be positive.");

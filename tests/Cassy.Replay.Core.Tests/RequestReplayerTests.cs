@@ -492,6 +492,127 @@ internal class RequestReplayerTests
         handler.CapturedBodies.Single().Should().Equal(System.Text.Encoding.UTF8.GetBytes(text));
     }
 
+    [TestCase("http://localhost", true)]
+    [TestCase("http://baseline.invalid/path", true)]
+    [TestCase("http://baseline.invalid", false)]
+    public void LiveBaseline_ShouldRequireDistinctOriginsAndAComparison(string address, bool compare)
+    {
+        using var baseline = new HttpClient { BaseAddress = new Uri(address) };
+        using var target = new HttpClient { BaseAddress = new Uri("http://localhost") };
+        var options = new ReplayOptions { BaselineClient = baseline, CompareStatus = compare };
+
+        Action create = () => new RequestReplayer(target, options, NullLogger<RequestReplayer>.Instance);
+
+        if (address == "http://localhost") create.Should().Throw<ArgumentException>();
+        else create.Should().Throw<Microsoft.Extensions.Options.OptionsValidationException>();
+    }
+
+    [Test]
+    public async Task LiveBaseline_ShouldHonorCancellationBeforeCandidateAuthentication()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var original = new FakeHttpMessageHandler
+        {
+            ResponseContent = () =>
+            {
+                cancellation.Cancel();
+                return new StringContent("{}");
+            }
+        };
+        using var baseline = new HttpClient(original) { BaseAddress = new Uri("https://baseline.invalid") };
+        var candidate = new FakeHttpMessageHandler();
+        var authenticated = false;
+        using var sut = CreateReplayer(candidate, new ReplayOptions
+        {
+            BaselineClient = baseline,
+            CompareStatus = true,
+            Authentication = new() { ConfigureRequest = _ => authenticated = true }
+        });
+
+        var replay = () => sut.ReplayAsync(ToAsyncEnumerable([CreateRequest()]), null, cancellation.Token);
+
+        await replay.Should().ThrowAsync<OperationCanceledException>();
+        authenticated.Should().BeFalse();
+        candidate.CapturedRequests.Should().BeEmpty();
+    }
+
+    [TestCase(200, 1500, null)]
+    [TestCase(200, 150, ReplayFailureKind.JsonComparison)]
+    [TestCase(201, 1500, ReplayFailureKind.StatusMismatch)]
+    public async Task LiveBaseline_ShouldCompareSeparateExchangesAndIsolateCredentials(int status, int balance, ReplayFailureKind? expectedFailure)
+    {
+        var original = new FakeHttpMessageHandler
+        {
+            ResponseContent = () => new StringContent("""{"balance":1500,"trace":"baseline"}""")
+        };
+        using var baseline = new HttpClient(original) { BaseAddress = new Uri("https://baseline.invalid") };
+        var candidate = new FakeHttpMessageHandler((HttpStatusCode)status)
+        {
+            ResponseContent = () => new StringContent($$"""{"trace":"candidate","balance":{{balance}}}""")
+        };
+        using var sut = CreateReplayer(candidate, new ReplayOptions
+        {
+            BaselineClient = baseline,
+            CompareStatus = true,
+            CompareJson = true,
+            IgnoreFields = ["trace"],
+            Authentication = new() { HeaderName = "X-Access", HeaderValue = "synthetic" }
+        });
+        var request = CreateRequest("POST", "/test", "?id=42",
+            body: new RecordedBody { Text = "data", Length = 4, ContentType = "text/plain" },
+            headers: new Dictionary<string, string[]> { ["X-Access"] = ["recorded"] });
+        var outcomes = new List<ReplayOutcome>();
+
+        await sut.ReplayAsync(ToAsyncEnumerable([request]), outcomes.Add, CancellationToken.None);
+
+        var outcome = outcomes.Single();
+        outcome.FailureKind.Should().Be(expectedFailure);
+        outcome.Success.Should().Be(expectedFailure is null);
+        outcome.StatusCode.Should().Be(status);
+        if (expectedFailure == ReplayFailureKind.StatusMismatch) outcome.ExpectedStatusCode.Should().Be(200);
+        original.CapturedRequests.Single().RequestUri!.AbsoluteUri.Should().Be("https://baseline.invalid/test?id=42");
+        original.CapturedRequests.Single().Headers.Contains("X-Access").Should().BeFalse();
+        candidate.CapturedRequests.Single().RequestUri!.AbsoluteUri.Should().Be("http://localhost/test?id=42");
+        candidate.CapturedRequests.Single().Headers.GetValues("X-Access").Should().Equal("synthetic");
+        original.CapturedBodies.Single().Should().Equal("data"u8.ToArray());
+        candidate.CapturedBodies.Single().Should().Equal("data"u8.ToArray());
+    }
+
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    public async Task LiveBaseline_ShouldSkipTargetForPreviewOrBaselineFailure(bool preview, bool transport)
+    {
+        var original = new FakeHttpMessageHandler(exception: transport ? new HttpRequestException("private") : null)
+        {
+            ResponseContent = () => new StringContent("private")
+        };
+        using var baseline = new HttpClient(original) { BaseAddress = new Uri("https://baseline.invalid") };
+        var candidate = new FakeHttpMessageHandler();
+        var authenticated = false;
+        using var sut = CreateReplayer(candidate, new ReplayOptions
+        {
+            DryRun = preview,
+            BaselineClient = baseline,
+            CompareStatus = true,
+            CompareJson = true,
+            Authentication = new() { ConfigureRequest = _ => authenticated = true }
+        });
+        var outcomes = new List<ReplayOutcome>();
+
+        await sut.ReplayAsync(ToAsyncEnumerable([CreateRequest()]), outcomes.Add, CancellationToken.None);
+
+        original.CapturedRequests.Should().HaveCount(preview ? 0 : 1);
+        candidate.CapturedRequests.Should().BeEmpty();
+        authenticated.Should().BeFalse();
+        outcomes.Single().Success.Should().Be(preview);
+        if (!preview)
+        {
+            outcomes.Single().FailureKind.Should().Be(ReplayFailureKind.Baseline);
+            outcomes.Single().Error.Should().NotContain("private");
+        }
+    }
+
     [TestCase(200, 200, true)]
     [TestCase(404, 404, true)]
     [TestCase(201, 200, false)]

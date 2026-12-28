@@ -208,6 +208,9 @@ compare against the configured server. In comparison mode, missing response meta
 fails validation. Truncated or redacted request bodies fail validation in all modes. Other records continue.
 Complete [synthetic request bodies](configuration.md#substitute-synthetic-request-values) without redactions replay as stored.
 
+The API compares against stored responses only. Use the [CLI](replay-cli.md#compare-two-live-deployments)
+to compare two live deployments. Both origins remain outside the API request body.
+
 The replay engine sets `ReplayOutcome.FailureKind` for invalid recordings, authentication or
 transport failures, status mismatches and JSON comparison failures. Job results aggregate
 these as failures and omit exception messages.

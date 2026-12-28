@@ -8,29 +8,42 @@ internal static class ReplayCommand
     public static Command Create(IReplaySourceProvider provider, bool send)
     {
         var junit = new Option<string>("--junit") { Description = "Write JUnit XML results to a new file." };
+        var baseline = new Option<string>("--baseline") { Description = "Compare against a second isolated HTTP(S) origin instead of stored responses." };
         var selection = new SelectionOptions(send);
         var destination = send ? new DestinationOptions() : null;
         var command = SourceCommand.Create(provider, (parse, token) =>
         {
             var options = destination?.Parse(parse) ?? new ReplayOptions { DryRun = true };
             var query = selection.Parse(parse, options);
-            return ExecuteAsync(provider, parse, query, options, parse.GetValue(junit), token);
+            Uri? origin = null;
+            if (send && parse.GetValue(baseline) is { } url)
+            {
+                if (!ReplayHttp.TryOrigin(url, out origin) || origin.AbsoluteUri == options.TargetBaseUrl)
+                    throw new UsageException("--baseline must be a distinct HTTP(S) origin without path, credentials, query or fragment.");
+                if (!options.CompareStatus && !options.CompareJson)
+                    throw new UsageException("--baseline requires --compare-status or --compare-json.");
+            }
+            return ExecuteAsync(provider, parse, query, options, parse.GetValue(junit), origin, token);
         });
 
         selection.AddTo(command);
         command.Add(junit);
+        if (send) command.Add(baseline);
         destination?.AddTo(command);
         return command;
     }
 
     private static async Task<int> ExecuteAsync(
-        IReplaySourceProvider provider, ParseResult parse, RequestQuery query, ReplayOptions options, string? reportPath, CancellationToken token)
+        IReplaySourceProvider provider, ParseResult parse, RequestQuery query, ReplayOptions options,
+        string? reportPath, Uri? baselineOrigin, CancellationToken token)
     {
         using var report = reportPath is null ? null : new JUnitReport(reportPath);
         var reader = provider.CreateReader(parse);
         using var lifetime = reader as IDisposable;
         using var client = new HttpClient(ReplayHttp.CreateHandler());
 
+        using var baseline = baselineOrigin is null ? null : new HttpClient(ReplayHttp.CreateHandler()) { BaseAddress = baselineOrigin };
+        options.BaselineClient = baseline;
         var console = parse.InvocationConfiguration;
         using var replayer = new RequestReplayer(client, options, NullLogger<RequestReplayer>.Instance);
         var result = await replayer.ReplayAsync(reader.ReadAsync(query, token), outcome =>

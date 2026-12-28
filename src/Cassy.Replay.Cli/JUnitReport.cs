@@ -34,7 +34,7 @@ internal sealed class JUnitReport : IDisposable
     {
         lock (_entries)
         {
-            _entries.Add(new Entry(outcome.Request.Id, outcome.FailureKind, outcome.Request.Response?.StatusCode, outcome.StatusCode));
+            _entries.Add(new Entry(outcome.Request.Id, outcome.FailureKind, outcome.ExpectedStatusCode, outcome.StatusCode));
         }
     }
 

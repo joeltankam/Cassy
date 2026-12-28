@@ -83,7 +83,7 @@ Delivery is best effort. Choose [inline delivery or backpressure](docs/pipeline.
 | Save recordings | [Files](docs/providers/file.md) · [SQLite and PostgreSQL](docs/providers/sql.md) · [Redis](docs/providers/redis.md) |
 | Use object storage | [Amazon S3](docs/providers/amazon-s3.md) · [Azure Blob](docs/providers/azure-blob-storage.md) |
 | Log or extend | [Serilog](docs/providers/README.md#serilog) · [Custom providers](docs/custom-providers.md) |
-| Compare deployments | [Replay CLI](docs/replay-cli.md#compare-deployments) · [REST API](docs/replay-api.md) |
+| Compare deployments | [Recorded baseline](docs/replay-cli.md#compare-deployments) · [Two live deployments](docs/replay-cli.md#compare-two-live-deployments) · [REST API](docs/replay-api.md) |
 | Monitor delivery | [OpenTelemetry](docs/observability.md) · [Kubernetes and Grafana](deploy/demo/README.md) |
 
 ## Performance

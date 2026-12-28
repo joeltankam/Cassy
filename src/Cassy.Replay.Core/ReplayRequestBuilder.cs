@@ -28,7 +28,7 @@ internal static class ReplayRequestBuilder
             return "Refusing to replay a redacted request body.";
         }
 
-        if (options.CompareStatus && request.Response is null)
+        if (options.CompareStatus && options.BaselineClient is null && request.Response is null)
         {
             return "Missing recorded response status.";
         }

@@ -133,6 +133,32 @@ Both bodies must be UTF-8 JSON within 1 MiB, with unique object keys and at most
 Live body reads get a separate HTTP client timeout. A mismatch reports the recording
 ID without printing body values. Use both comparison flags to check status as well.
 
+## Compare two live deployments
+
+With `run`, set `--baseline` to a second isolated HTTP(S) origin and `--target`
+to the candidate. Choose `--compare-status`, `--compare-json` or both. You can
+use request-only recordings. Preview the selection without comparison flags first.
+
+```bash
+cassy-replay preview file -d ./captures --methods GET --take 20
+cassy-replay run file -d ./captures --methods GET --take 20 \
+  --baseline https://v1.staging.example.com --target https://v2.staging.example.com \
+  --compare-status --compare-json --ignore-fields timestamp traceId --junit comparison.xml
+```
+
+**Each selected request can execute twice.** Use two distinct, controlled origins
+and isolated data. Check for writes and side effects even with GET. Each worker
+calls the baseline first. A baseline transport failure or unusable JSON fails the
+record and skips the candidate. An HTTP error status is still a valid baseline.
+Comparison uses the same JSON limits and ignores stored responses.
+
+Both destinations receive the same filtered request data. Only the candidate
+receives credentials from `--auth-*`. The CLI baseline must accept requests without
+those credentials. Each client disables redirects and cookies. Library callers can
+supply an independently configured `ReplayOptions.BaselineClient` with its own
+origin and credentials. The caller owns that client. The hosted API does not
+accept client-supplied origins.
+
 ## Publish JUnit results
 
 Use a fresh output path in a writable directory. Run against an isolated target and
@@ -145,7 +171,7 @@ cassy-replay run file -d ./captures --methods GET --compare-status --target http
 
 Each completed command writes one suite with one case per selected recording.
 Case names use recording IDs. Repeated IDs get numbered suffixes in completion order.
-Failures identify invalid recordings, authentication, transport, status mismatches
+Failures identify invalid recordings, authentication, transport, baseline failures, status mismatches
 or JSON comparison failures. Status mismatches include expected and actual codes.
 The report omits paths, headers, bodies, query strings and raw diagnostics.
 

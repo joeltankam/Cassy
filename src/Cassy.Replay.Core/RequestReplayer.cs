@@ -20,6 +20,8 @@ public sealed class RequestReplayer : IDisposable
     private readonly Uri? _target;
     private readonly ReplayOptions _options;
     private readonly JsonResponseComparison? _json;
+    private readonly HttpClient? _baselineClient;
+    private readonly Uri? _baselineOrigin;
     private readonly ILogger<RequestReplayer> _logger;
     private OAuthClientCredentialsProvider? _oauthProvider;
     private object? _oauthLock;
@@ -45,6 +47,11 @@ public sealed class RequestReplayer : IDisposable
 
             _target = origin;
         }
+
+        _baselineClient = options.BaselineClient;
+        _baselineOrigin = _baselineClient?.BaseAddress;
+        if (_baselineClient is not null && (ReferenceEquals(_baselineClient, httpClient) || _baselineOrigin == _target))
+            throw new ArgumentException("Use separate clients with distinct baseline and target origins.");
 
         _httpClient = httpClient;
         _options = options;
@@ -181,10 +188,13 @@ public sealed class RequestReplayer : IDisposable
                 return Failure(ReplayFailureKind.InvalidRecording, error);
             }
 
-            var baseline = _json?.ReadBaseline(request.Response?.Body);
-            if (_json is not null && baseline is null)
+            int? expectedStatus = request.Response?.StatusCode;
+            ReadOnlyMemory<byte>? expectedJson = null;
+            if (_baselineClient is null && _json is not null)
             {
-                return Failure(ReplayFailureKind.InvalidRecording, "Expected a complete, unredacted JSON response within 1 MiB.");
+                expectedJson = _json.ReadBaseline(request.Response?.Body);
+                if (expectedJson is null)
+                    return Failure(ReplayFailureKind.InvalidRecording, "Expected a complete, unredacted JSON response within 1 MiB.");
             }
 
             if (_options.DryRun)
@@ -193,6 +203,26 @@ public sealed class RequestReplayer : IDisposable
                 return new ReplayOutcome(request, true, null, null);
             }
 
+            if (_baselineClient is not null)
+            {
+                // Use a separate message and client. Never apply candidate credentials or reuse consumed content.
+                using var baseline = new HttpRequestMessage();
+                var baselineError = ReplayRequestBuilder.Prepare(baseline, request, _options);
+                if (baselineError is not null) return Failure(ReplayFailureKind.InvalidRecording, baselineError);
+                baseline.RequestUri = new Uri(_baselineOrigin!, baseline.RequestUri!);
+                stage = ReplayFailureKind.Baseline;
+                using var original = await _baselineClient.SendAsync(baseline, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                    .ConfigureAwait(false);
+                expectedStatus = (int)original.StatusCode;
+                if (_json is not null)
+                {
+                    var body = await _json.ReadAsync(original.Content, _baselineClient.Timeout, cancellationToken).ConfigureAwait(false);
+                    if (body.Error is not null) return Failure(stage, $"Baseline: {body.Error}");
+                    expectedJson = body.Json;
+                }
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
             message.RequestUri = new Uri(_target!, message.RequestUri!);
             stage = ReplayFailureKind.Authentication;
             await ApplyAuthenticationAsync(message, cancellationToken).ConfigureAwait(false);
@@ -200,21 +230,19 @@ public sealed class RequestReplayer : IDisposable
             using var response = await _httpClient.SendAsync(
                 message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
 
-            if (_options.CompareStatus && request.Response is { StatusCode: var expected } &&
-                expected != (int)response.StatusCode)
+            if (_options.CompareStatus && expectedStatus is int expected && expected != (int)response.StatusCode)
             {
                 return Failure(ReplayFailureKind.StatusMismatch, $"Expected HTTP {expected}, received HTTP {(int)response.StatusCode}.",
-                    (int)response.StatusCode);
+                    (int)response.StatusCode) with { ExpectedStatusCode = expected };
             }
 
             if (_json is not null)
             {
                 stage = ReplayFailureKind.JsonComparison;
-                var difference = await _json.CompareAsync(baseline!.Value, response.Content, _httpClient.Timeout, cancellationToken).ConfigureAwait(false);
-                if (difference is not null)
-                {
-                    return Failure(ReplayFailureKind.JsonComparison, difference, (int)response.StatusCode);
-                }
+                var actual = await _json.ReadAsync(response.Content, _httpClient.Timeout, cancellationToken).ConfigureAwait(false);
+                if (actual.Error is not null) return Failure(stage, actual.Error, (int)response.StatusCode);
+                if (!expectedJson!.Value.Span.SequenceEqual(actual.Json!.Value.Span))
+                    return Failure(stage, "JSON response differs from the baseline.", (int)response.StatusCode);
             }
 
             _logger.LogDebug("Replayed {Method} {Path} → {StatusCode}", request.Method, request.Path, (int)response.StatusCode);
@@ -227,6 +255,7 @@ public sealed class RequestReplayer : IDisposable
             return Failure(stage, stage switch
             {
                 ReplayFailureKind.InvalidRecording => "Invalid recorded request.",
+                ReplayFailureKind.Baseline => "Baseline HTTP request failed.",
                 ReplayFailureKind.Authentication => "Replay target authentication failed.",
                 ReplayFailureKind.JsonComparison => "Could not compare JSON response.",
                 _ => "Replay HTTP request failed."
