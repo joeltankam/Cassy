@@ -58,6 +58,8 @@ public static class CassyServiceCollectionExtensions
     private static ICassyBuilder AddCoreServices(IServiceCollection services, IConfiguration? configuration)
     {
         services.AddOptions<CassyOptions>()
+            .Validate(o => Enum.IsDefined(o.Filters.Exceptions), "Filters.Exceptions must be Exclude, Include or Only.")
+            .Validate(o => o.Filters.StatusCodes.All(code => code is >= 100 and <= 599), "Filters.StatusCodes must be between 100 and 599.")
             .Validate(o => o.Sampling.Rate is >= 0 and <= 1, "Sampling.Rate must be between 0 and 1.")
             .Validate(o => o.Capture.MaxBodySizeBytes >= 0, "Capture.MaxBodySizeBytes cannot be negative.")
             .Validate(o => o.Capture.MaxResponseBodySizeBytes >= 0, "Capture.MaxResponseBodySizeBytes cannot be negative.")

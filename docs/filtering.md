@@ -26,10 +26,35 @@ builder.Services.AddCassy(options =>
 3. Check `Methods` case-insensitively. Defaults are GET, POST, PUT, PATCH and DELETE.
 4. Sample matching traffic. The example captures about 10% of eligible requests.
 5. Apply [field-level options](configuration.md) while building the recording.
+6. After the application runs, check `StatusCodes` for completed responses or `Exceptions` for escaping exceptions.
 
 Empty method and path include lists in code allow all methods or paths.
-To disable capture, set `Enabled` to false. Filtering by response status
-belongs in a [custom provider](custom-providers.md).
+To disable capture, set `Enabled` to false.
+
+## Capture failures
+
+To keep HTTP 500–599 responses and requests that throw, configure both filters.
+
+```csharp
+builder.Services.AddCassy(options =>
+{
+    options.Filters.StatusCodes = Enumerable.Range(500, 100).ToList();
+    options.Filters.Exceptions = ExceptionCaptureMode.Include;
+    options.Capture.IncludeResponse = true;
+});
+```
+
+Status filtering works even with `IncludeResponse` disabled. It saves storage and
+delivery work, but request capture and any response buffering still happen before
+the outcome is known. An empty list keeps all completed responses.
+
+If a downstream exception handler converts an error into a response, Cassy uses
+its status. If the exception escapes through Cassy, `Include` and `Only` submit
+the filtered request with `UnhandledException = true` and no response. Cassy
+stores no exception message, stack trace or partial response and rethrows the
+original exception. Aborted requests that throw are skipped. The default
+`Exclude` skips escaping exceptions. Use `Only` to skip all completed responses.
+Path, method and sampling rules still apply in every mode.
 
 ## Glob syntax
 

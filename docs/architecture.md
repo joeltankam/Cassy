@@ -33,8 +33,9 @@ even for chunked uploads and restores the stream position before invoking the ne
 JSON redaction and binary encoding to both request and response data.
 [CaptureMetadata](../src/Cassy.Core/Internal/CaptureMetadata.cs) filters headers
 and query parameters. The middleware wraps the response stream only when needed
-and restores the original stream even if downstream code throws. Cassy submits
-a recording only after downstream code returns successfully.
+and restores the original stream even if downstream code throws. By default, Cassy submits
+a recording only after downstream code returns successfully. [Outcome filters](filtering.md#capture-failures)
+can limit completed responses by status and record requests that throw without storing exception details.
 
 ## Delivery boundary
 

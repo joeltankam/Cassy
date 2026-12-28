@@ -59,7 +59,6 @@ internal sealed class CassyMiddleware
             activity?.SetTag("cassy.correlation_id", correlationId);
         }
 
-        var captureResponseBody = capture.IncludeResponse && capture.IncludeResponseBody;
         var excludeBodies = GlobMatcher.IsMatchAny(path, capture.BodyExcludePathPatterns);
         RecordedBody? body = null;
         try
@@ -77,43 +76,89 @@ internal sealed class CassyMiddleware
 
         var headers = capture.IncludeHeaders ? CaptureMetadata.GetHeaders(request.Headers, capture) : null;
 
-        RecordedResponse? response = null;
-        if (capture.IncludeResponse)
-        {
-            response = await InvokeWithResponseCaptureAsync(context, capture, captureResponseBody && !excludeBodies).ConfigureAwait(false);
-        }
-        else
-        {
-            await _next(context).ConfigureAwait(false);
-        }
+        var filters = options.Filters;
+        var captureResponse = capture.IncludeResponse && filters.Exceptions != ExceptionCaptureMode.Only;
+        Stream? originalBody = null;
+        using var wrapper = captureResponse && capture.IncludeResponseBody && !excludeBodies
+            ? TryWrapResponse(context.Response, capture.MaxResponseBodySizeBytes, out originalBody)
+            : null;
 
-        var recording = new RecordedRequest
-        {
-            Id = requestId,
-            CapturedAtUtc = capturedAt,
-            CorrelationId = correlationId,
-            Method = method,
-            Scheme = request.Scheme,
-            Host = request.Host.Value ?? string.Empty,
-            PathBase = request.PathBase.Value,
-            Path = path,
-            QueryString = CaptureMetadata.GetQueryString(request.QueryString.Value, capture),
-            Protocol = request.Protocol,
-            RouteValues = capture.IncludeRouteValues ? CaptureMetadata.GetRouteValues(context) : null,
-            Headers = headers,
-            ClientIp = capture.IncludeClientIp ? context.Connection.RemoteIpAddress?.ToString() : null,
-            Body = body,
-            Response = response
-        };
-
-        CassyDiagnostics.RequestsCaptured.Add(1);
+        var started = captureResponse ? Stopwatch.GetTimestamp() : 0;
         try
         {
-            await _pipeline.SubmitAsync(recording, context.RequestAborted).ConfigureAwait(false);
+            try
+            {
+                await _next(context).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (originalBody is not null)
+                {
+                    context.Response.Body = originalBody;
+                }
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception) when (filters.Exceptions != ExceptionCaptureMode.Exclude && !context.RequestAborted.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Failed to submit captured request {RequestId} to pipeline", requestId);
+            try
+            {
+                await SubmitAsync(null, unhandledException: true).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Capture and delivery failures, including cancellation, must never replace the application exception.
+            }
+
+            throw;
+        }
+
+        if (filters.Exceptions == ExceptionCaptureMode.Only ||
+            (filters.StatusCodes.Count > 0 && !filters.StatusCodes.Contains(context.Response.StatusCode)))
+        {
+            CassyDiagnostics.RequestsSkipped.Add(1);
+            return;
+        }
+
+        var response = captureResponse ? new RecordedResponse
+        {
+            StatusCode = context.Response.StatusCode,
+            ElapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            Headers = capture.IncludeHeaders ? CaptureMetadata.GetHeaders(context.Response.Headers, capture) : new Dictionary<string, string[]>(),
+            Body = wrapper is null ? null : BodyCapture.ReadResponse(wrapper, context.Response.ContentType, capture)
+        } : null;
+        await SubmitAsync(response, unhandledException: false).ConfigureAwait(false);
+
+        async ValueTask SubmitAsync(RecordedResponse? response, bool unhandledException)
+        {
+            var recording = new RecordedRequest
+            {
+                Id = requestId,
+                CapturedAtUtc = capturedAt,
+                CorrelationId = correlationId,
+                Method = method,
+                Scheme = request.Scheme,
+                Host = request.Host.Value ?? string.Empty,
+                PathBase = request.PathBase.Value,
+                Path = path,
+                QueryString = CaptureMetadata.GetQueryString(request.QueryString.Value, capture),
+                Protocol = request.Protocol,
+                RouteValues = capture.IncludeRouteValues ? CaptureMetadata.GetRouteValues(context) : null,
+                Headers = headers,
+                ClientIp = capture.IncludeClientIp ? context.Connection.RemoteIpAddress?.ToString() : null,
+                Body = body,
+                Response = response,
+                UnhandledException = unhandledException
+            };
+
+            CassyDiagnostics.RequestsCaptured.Add(1);
+            try
+            {
+                await _pipeline.SubmitAsync(recording, context.RequestAborted).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Failed to submit captured request {RequestId} to pipeline", requestId);
+            }
         }
     }
 
@@ -139,54 +184,22 @@ internal sealed class CassyMiddleware
         return true;
     }
 
-    private async Task<RecordedResponse> InvokeWithResponseCaptureAsync(
-        HttpContext context, CassyCaptureOptions options, bool captureBody)
+    private ResponseCaptureStream? TryWrapResponse(HttpResponse response, int maxBytes, out Stream? originalBody)
     {
-        var response = context.Response;
-        Stream? originalBody = null;
         ResponseCaptureStream? wrapper = null;
-        if (captureBody)
-        {
-            try
-            {
-                originalBody = response.Body;
-                wrapper = new ResponseCaptureStream(originalBody, options.MaxResponseBodySizeBytes);
-                response.Body = wrapper;
-            }
-            catch (Exception ex)
-            {
-                if (wrapper is not null)
-                {
-                    await wrapper.DisposeAsync().ConfigureAwait(false);
-                }
-                wrapper = null;
-                originalBody = null;
-                _logger.LogWarning(ex, "Failed to set up response body capture");
-            }
-        }
-
-        using var stream = wrapper;
-        var started = Stopwatch.GetTimestamp();
-        TimeSpan elapsed;
         try
         {
-            await _next(context).ConfigureAwait(false);
-            elapsed = Stopwatch.GetElapsedTime(started);
+            originalBody = response.Body;
+            wrapper = new ResponseCaptureStream(originalBody, maxBytes);
+            response.Body = wrapper;
+            return wrapper;
         }
-        finally
+        catch (Exception ex)
         {
-            if (originalBody is not null)
-            {
-                response.Body = originalBody;
-            }
+            wrapper?.Dispose();
+            originalBody = null;
+            _logger.LogWarning(ex, "Failed to set up response body capture");
+            return null;
         }
-
-        return new RecordedResponse
-        {
-            StatusCode = response.StatusCode,
-            ElapsedMs = elapsed.TotalMilliseconds,
-            Headers = options.IncludeHeaders ? CaptureMetadata.GetHeaders(response.Headers, options) : new Dictionary<string, string[]>(),
-            Body = stream is null ? null : BodyCapture.ReadResponse(stream, response.ContentType, options)
-        };
     }
 }

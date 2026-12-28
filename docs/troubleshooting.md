@@ -18,7 +18,8 @@ Keep credentials, personal data and full recording contents out of logs and issu
 1. **Check the request.** In the [local sample](getting-started.md), `GET /hello` is recorded and `GET /health` is excluded.
    Check the method, full path and [glob syntax](filtering.md#glob-syntax). Set the sampling rate to `1` for a controlled local test.
 2. **Check registration.** Register a destination through `WriteTo` and call `UseCassy()` before the endpoint.
-   An exception that escapes the downstream pipeline prevents submission.
+   Check `Filters.StatusCodes` and `Filters.Exceptions`. By default, an exception that escapes
+   the downstream pipeline prevents submission. See [capture failures](filtering.md#capture-failures).
 3. **Check delivery.** Compare `cassy.requests.captured` with `cassy.requests.written` and `cassy.requests.failed`.
    Background writes can finish after the response. A disabled middleware bypasses the counters.
 4. **Check the source.** Verify the directory, account, database or stream. Use an absolute path for files if the app and CLI

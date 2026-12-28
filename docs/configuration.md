@@ -165,6 +165,10 @@ Configure these under `Cassy:Filters`. See [glob examples](filtering.md#glob-syn
 | `PathIncludePatterns` | `List<string>` | `["/**"]` | Path must match an include glob |
 | `PathExcludePatterns` | `List<string>` | `["/health*", "/metrics*", "/favicon.ico"]` | Exclude matching paths |
 | `Methods` | `List<string>` | `[GET, POST, PUT, PATCH, DELETE]` | Only capture these HTTP methods |
+| `StatusCodes` | `List<int>` | `[]` | Keep completed responses with these codes (100–599). Empty accepts all. |
+| `Exceptions` | `ExceptionCaptureMode` | `Exclude` | Use `Include` to also record escaping exceptions or `Only` to skip completed responses. |
+
+See [capture failures](filtering.md#capture-failures) for ordering and middleware placement.
 
 ### Delivery options
 

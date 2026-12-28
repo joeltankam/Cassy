@@ -1113,6 +1113,114 @@ internal class CassyMiddlewareTests
         original.ToArray().Should().Equal("hello"u8.ToArray());
     }
 
+    [TestCase(200, ExceptionCaptureMode.Include, false, false)]
+    [TestCase(409, ExceptionCaptureMode.Exclude, false, true)]
+    [TestCase(503, ExceptionCaptureMode.Include, true, true)]
+    [TestCase(503, ExceptionCaptureMode.Only, true, false)]
+    public async Task StatusFilter_ShouldSelectCompletedResponsesIndependentlyOfMetadata(
+        int status, ExceptionCaptureMode mode, bool metadata, bool selected)
+    {
+        var calls = 0;
+        var (host, client, writer) = await CreateTestHost(options =>
+        {
+            options.Filters.StatusCodes = [409, 503];
+            options.Filters.Exceptions = mode;
+            options.Capture.IncludeResponse = metadata;
+            options.Capture.IncludeResponseBody = true;
+        }, async context =>
+        {
+            calls++;
+            context.Response.StatusCode = status;
+            await context.Response.WriteAsync("original");
+        });
+
+        using (host)
+        using (client)
+        using (var response = await client.GetAsync("/orders"))
+        {
+            calls.Should().Be(1);
+            ((int)response.StatusCode).Should().Be(status);
+            (await response.Content.ReadAsStringAsync()).Should().Be("original");
+            writer.Invocations.Should().HaveCount(selected ? 1 : 0);
+            if (selected)
+            {
+                var recording = (RecordedRequest)writer.Invocations.Single().Arguments[0];
+                recording.UnhandledException.Should().BeFalse();
+                if (metadata) recording.Response!.Body!.Text.Should().Be("original");
+                else recording.Response.Should().BeNull();
+            }
+        }
+    }
+
+    [TestCase(ExceptionCaptureMode.Only, false, false)]
+    [TestCase(ExceptionCaptureMode.Include, true, false)]
+    [TestCase(ExceptionCaptureMode.Include, true, true)]
+    public async Task ExceptionCapture_ShouldPreserveApplicationFailureAndOmitPartialResponse(
+        ExceptionCaptureMode mode, bool captureResponse, bool cancelDelivery)
+    {
+        using var output = new MemoryStream();
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/orders";
+        context.Request.Method = "POST";
+        context.Request.QueryString = new QueryString("?token=synthetic&keep=1");
+        context.Response.Body = output;
+        var options = new CassyOptions();
+        options.Filters.Exceptions = mode;
+        options.Filters.StatusCodes = [503];
+        options.Capture.IncludeResponse = captureResponse;
+        options.Capture.IncludeResponseBody = true;
+        var monitor = Mock.Of<IOptionsMonitor<CassyOptions>>(m => m.CurrentValue == options);
+        var pipeline = new Mock<IRequestPipeline>(MockBehavior.Strict);
+        pipeline.Setup(p => p.SubmitAsync(It.IsAny<RecordedRequest>(), It.IsAny<CancellationToken>()))
+            .Returns(() => cancelDelivery ? ValueTask.FromException(new OperationCanceledException()) : ValueTask.CompletedTask);
+        var failure = new InvalidOperationException("private details");
+        var calls = 0;
+        var middleware = new CassyMiddleware(async ctx =>
+        {
+            calls++;
+            await ctx.Response.WriteAsync("partial");
+            throw failure;
+        }, pipeline.Object, NullLogger<CassyMiddleware>.Instance, monitor);
+
+        Func<Task> invoke = () => middleware.InvokeAsync(context);
+
+        (await invoke.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(failure);
+        calls.Should().Be(1);
+        context.Response.Body.Should().BeSameAs(output);
+        output.ToArray().Should().Equal("partial"u8.ToArray());
+        var recording = (RecordedRequest)pipeline.Invocations.Single().Arguments[0];
+        recording.UnhandledException.Should().BeTrue();
+        recording.Response.Should().BeNull();
+        recording.QueryString.Should().Be("?keep=1");
+        System.Text.Json.JsonSerializer.Serialize(recording).Should().NotContain("private details");
+    }
+
+    [TestCase("/health", 1.0, false)]
+    [TestCase("/orders", 0.0, false)]
+    [TestCase("/orders", 1.0, true)]
+    public async Task ExceptionCapture_ShouldRespectExclusionsSamplingAndAborts(string path, double rate, bool abort)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var context = new DefaultHttpContext { RequestAborted = cancellation.Token };
+        context.Request.Method = "GET";
+        context.Request.Path = path;
+        var options = new CassyOptions();
+        options.Filters.Exceptions = ExceptionCaptureMode.Only;
+        options.Sampling.Rate = rate;
+        var monitor = Mock.Of<IOptionsMonitor<CassyOptions>>(m => m.CurrentValue == options);
+        var pipeline = new Mock<IRequestPipeline>(MockBehavior.Strict);
+        var middleware = new CassyMiddleware(_ =>
+        {
+            if (abort) cancellation.Cancel();
+            throw new InvalidOperationException();
+        }, pipeline.Object, NullLogger<CassyMiddleware>.Instance, monitor);
+
+        Func<Task> invoke = () => middleware.InvokeAsync(context);
+
+        await invoke.Should().ThrowAsync<InvalidOperationException>();
+        pipeline.VerifyNoOtherCalls();
+    }
+
     [Test]
     public async Task Middleware_ShouldNotSwallowDownstreamExceptions()
     {

@@ -20,6 +20,12 @@ public sealed class CassyFilterOptions
         "/favicon.ico"
     ];
 
+    /// <summary>HTTP status codes to keep after downstream handling. An empty list accepts every completed response.</summary>
+    public List<int> StatusCodes { get; set; } = [];
+
+    /// <summary>Whether to record requests when downstream exceptions escape. Defaults to exclusion.</summary>
+    public ExceptionCaptureMode Exceptions { get; set; }
+
     /// <summary>
     /// HTTP methods to capture. Default: common methods.
     /// </summary>

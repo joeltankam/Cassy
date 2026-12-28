@@ -75,6 +75,10 @@ public sealed record RecordedRequest
     /// </summary>
     public RecordedBody? Body { get; init; }
 
+    /// <summary>True when a downstream exception escaped. No exception details or partial response are stored.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UnhandledException { get; init; }
+
     /// <summary>
     /// The captured response, if response capture is enabled.
     /// </summary>

@@ -15,6 +15,9 @@ namespace Cassy.Tests;
 [TestFixture(TestOf = typeof(CassyServiceCollectionExtensions))]
 internal class CassyServiceCollectionExtensionsTests
 {
+    [TestCase("Filters:Exceptions", "99")]
+    [TestCase("Filters:StatusCodes:0", "99")]
+    [TestCase("Filters:StatusCodes:0", "600")]
     [TestCase("Sampling:Rate", "NaN")]
     [TestCase("Sampling:Rate", "1.1")]
     [TestCase("Sampling:Rate", "-0.1")]
@@ -32,7 +35,7 @@ internal class CassyServiceCollectionExtensionsTests
         using var host = new HostBuilder().ConfigureServices(services => services.AddCassy(config)).Build();
         Func<Task> start = () => host.StartAsync();
         await start.Should().ThrowAsync<Microsoft.Extensions.Options.OptionsValidationException>()
-            .WithMessage($"*{key.Replace(':', '.')}*");
+            .WithMessage($"*{key.Replace(":0", "").Replace(':', '.')}*");
     }
 
     [Test]
