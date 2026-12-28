@@ -227,9 +227,9 @@ public sealed class RequestReplayer : IDisposable
                 expectedStatus = (int)original.StatusCode;
                 if (_json is not null)
                 {
-                    var body = await _json.ReadAsync(original.Content, _baselineClient.Timeout, cancellationToken).ConfigureAwait(false);
-                    if (body.Error is not null) return Failure(stage, $"Baseline: {body.Error}");
-                    expectedJson = body.Json;
+                    var (json, readError) = await _json.ReadAsync(original.Content, _baselineClient.Timeout, cancellationToken).ConfigureAwait(false);
+                    if (readError is not null) return Failure(stage, $"Baseline: {readError}");
+                    expectedJson = json;
                 }
             }
 
@@ -253,9 +253,9 @@ public sealed class RequestReplayer : IDisposable
             if (_json is not null)
             {
                 stage = ReplayFailureKind.JsonComparison;
-                var actual = await _json.ReadAsync(response.Content, _httpClient.Timeout, cancellationToken).ConfigureAwait(false);
-                if (actual.Error is not null) return Failure(stage, actual.Error, (int)response.StatusCode);
-                if (!expectedJson!.Value.Span.SequenceEqual(actual.Json!.Value.Span))
+                var (actual, readError) = await _json.ReadAsync(response.Content, _httpClient.Timeout, cancellationToken).ConfigureAwait(false);
+                if (readError is not null) return Failure(stage, readError, (int)response.StatusCode);
+                if (!expectedJson!.Value.Span.SequenceEqual(actual!.Value.Span))
                     return Failure(stage, "JSON response differs from the baseline.", (int)response.StatusCode);
             }
 

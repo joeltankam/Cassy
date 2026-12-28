@@ -550,6 +550,54 @@ internal class RequestReplayerTests
         result.Succeeded.Should().Be(success ? 1 : 0);
     }
 
+    [Test]
+    public async Task CompareJson_ShouldCancelAnInProgressBodyReadAndDisposeTheStream()
+    {
+        using var stream = new BlockingResponseStream();
+        var handler = new FakeHttpMessageHandler { ResponseContent = () => new StreamContent(stream) };
+        using var sut = CreateReplayer(handler, new ReplayOptions { CompareJson = true });
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Func<Task> run = async () =>
+        {
+            var replay = sut.ReplayAsync(ToAsyncEnumerable([WithResponseJson("{}")]), null, cancellation.Token);
+            await stream.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await cancellation.CancelAsync();
+            await replay;
+        };
+
+        await run.Should().ThrowAsync<OperationCanceledException>();
+
+        stream.CanRead.Should().BeFalse();
+    }
+
+    [Test]
+    public async Task CompareJson_ShouldLimitBodyReadTimeAfterReceivingHeaders()
+    {
+        using var stream = new BlockingResponseStream();
+        using var content = new StreamContent(stream);
+        var comparison = new JsonResponseComparison([]);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        var (json, error) = await comparison.ReadAsync(content, TimeSpan.FromMilliseconds(50), cancellation.Token);
+
+        json.Should().BeNull();
+        error.Should().Contain("timed out");
+        cancellation.IsCancellationRequested.Should().BeFalse();
+    }
+
+    private sealed class BlockingResponseStream : MemoryStream
+    {
+        public override bool CanSeek => false;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException();
+        }
+    }
+
     private sealed class NonSeekableStream(byte[] data) : MemoryStream(data)
     {
         public override bool CanSeek => false;
